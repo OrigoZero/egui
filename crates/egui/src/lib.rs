@@ -427,6 +427,7 @@ pub mod text_selection;
 pub mod theme;
 #[cfg(not(feature = "experimental"))]
 mod theme;
+pub mod translations;
 mod ui;
 mod ui_builder;
 mod ui_stack;
@@ -527,6 +528,7 @@ pub use self::{
         TableStyle, TextStyle, Visuals,
     },
     text::{Galley, TextFormat},
+    translations::{ColorPickerTranslations, Translations},
     ui::Ui,
     ui_builder::{IdSource, UiBuilder},
     ui_stack::{UiKind, UiStack, UiStackInfo, UiStackIterator, UiTags},
