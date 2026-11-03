@@ -2,11 +2,13 @@ use emath::{NumExt as _, Vec2, vec2};
 use nohash_hasher::IntMap;
 use skrifa::GlyphId;
 
+use ecolor::Color32;
+
 use crate::{
-    FontColorTransferFunction, ImageDelta, TextOptions, TextureAtlas,
+    ColorImage, FontColorTransferFunction, ImageDelta, TextOptions, TextureAtlas,
     text::{
         FontFamily, FontPriority, GlyphBitmap, GlyphRasterizer, GlyphRasterizerRequest,
-        MAX_GLYPH_SIZE, RasterizedGlyph,
+        RasterizedGlyph,
         face_store::FontFaceKey,
         font_face::{FontFace, ShapedGlyph},
         styled_metrics::StyledMetrics,
@@ -302,11 +304,16 @@ impl GlyphAtlas {
             ..
         } = self;
         let allocation = *outline_glyphs.entry(key).or_insert_with(|| {
-            face.rasterize_glyph(metrics, glyph_id, bin)
-                .and_then(|bitmap| {
+            face.rasterize_glyph(metrics, glyph_id, bin, atlas.max_glyph_extent())
+                .and_then(|(bitmap, texels_per_px)| {
                     let transfer = Self::transfer_function(atlas, bitmap.is_color);
-                    let mut uv_rect =
-                        Self::allocate_bitmap(atlas, &bitmap, metrics.pixels_per_point, transfer)?;
+                    let mut uv_rect = Self::allocate_bitmap(
+                        atlas,
+                        &bitmap,
+                        texels_per_px,
+                        metrics.pixels_per_point,
+                        transfer,
+                    )?;
                     uv_rect.offset.y += metrics.y_offset_in_points;
                     Some(GlyphAllocation {
                         uv_rect,
@@ -353,8 +360,13 @@ impl GlyphAtlas {
             .and_then(|RasterizedGlyph { bitmap, advance_px }| {
                 let is_color = bitmap.is_color;
                 let transfer = Self::transfer_function(&self.atlas, is_color);
-                let uv_rect =
-                    Self::allocate_bitmap(&mut self.atlas, &bitmap, pixels_per_point, transfer)?;
+                let uv_rect = Self::allocate_bitmap(
+                    &mut self.atlas,
+                    &bitmap,
+                    1.0,
+                    pixels_per_point,
+                    transfer,
+                )?;
                 Some(RasterGlyphAllocation {
                     allocation: GlyphAllocation { uv_rect, is_color },
                     advance_px,
@@ -376,7 +388,12 @@ impl GlyphAtlas {
 
     /// Copy a bitmap into the atlas.
     ///
-    /// Returns `None` for empty and oversized bitmaps.
+    /// `texels_per_px` is how many texels of the bitmap's image cover a physical pixel of the
+    /// glyph's box. An image larger than [`TextureAtlas::max_glyph_extent`] on its longer side is
+    /// scaled down evenly to that extent first. Either way the glyph keeps its box in points and
+    /// draws magnified from the texels it holds.
+    ///
+    /// Returns `None` for empty bitmaps.
     ///
     /// Never fails for lack of space: the [`TextureAtlas`] grows in height as needed,
     /// and once it hits its maximum it logs a warning and starts overwriting old glyphs
@@ -385,25 +402,71 @@ impl GlyphAtlas {
     fn allocate_bitmap(
         atlas: &mut TextureAtlas,
         bitmap: &GlyphBitmap,
+        texels_per_px: f32,
         pixels_per_point: f32,
         transfer: FontColorTransferFunction,
     ) -> Option<UvRect> {
-        let [width, height] = bitmap.image.resolution();
-        if width == 0 || height == 0 || MAX_GLYPH_SIZE < width || MAX_GLYPH_SIZE < height {
+        let [source_width, source_height] = bitmap.image.resolution();
+        if source_width == 0 || source_height == 0 {
             return None;
         }
-        let (glyph_pos, image) = atlas.allocate((width, height));
+        let box_px = vec2(source_width as f32, source_height as f32) / texels_per_px;
+        let max_extent = atlas.max_glyph_extent();
+        let fitted;
+        let image = if source_width.max(source_height) > max_extent {
+            fitted = scale_down_to_extent(&bitmap.image, max_extent);
+            &fitted
+        } else {
+            &bitmap.image
+        };
+        let [width, height] = image.resolution();
+        let (glyph_pos, atlas_image) = atlas.allocate((width, height));
         for y in 0..height {
             for x in 0..width {
-                image[(glyph_pos.0 + x, glyph_pos.1 + y)] =
-                    transfer.to_atlas_color(bitmap.image[(x, y)]);
+                atlas_image[(glyph_pos.0 + x, glyph_pos.1 + y)] =
+                    transfer.to_atlas_color(image[(x, y)]);
             }
         }
         Some(UvRect {
             offset: bitmap.offset_px / pixels_per_point,
-            size: vec2(width as f32, height as f32) / pixels_per_point,
+            size: box_px / pixels_per_point,
             min: [glyph_pos.0 as u16, glyph_pos.1 as u16],
             max: [(glyph_pos.0 + width) as u16, (glyph_pos.1 + height) as u16],
         })
     }
+}
+
+/// `image` scaled down evenly so its longer side is `max_extent` texels, each texel the
+/// average of the (premultiplied) texels it covers.
+fn scale_down_to_extent(image: &ColorImage, max_extent: usize) -> ColorImage {
+    let [source_width, source_height] = image.resolution();
+    let scale = max_extent as f64 / source_width.max(source_height) as f64;
+    let side = |source: usize| ((source as f64 * scale).ceil() as usize).clamp(1, max_extent);
+    let (width, height) = (side(source_width), side(source_height));
+    let span = |i: usize, size: usize, source: usize| {
+        let start = i * source / size;
+        let end = ((i + 1) * source).div_ceil(size).max(start + 1);
+        start..end.min(source)
+    };
+    let mut pixels = Vec::with_capacity(width * height);
+    for y in 0..height {
+        let rows = span(y, height, source_height);
+        for x in 0..width {
+            let columns = span(x, width, source_width);
+            let mut sum = [0_u32; 4];
+            let mut count = 0_u32;
+            for sy in rows.clone() {
+                for sx in columns.clone() {
+                    let texel = image[(sx, sy)].to_array();
+                    for (total, channel) in sum.iter_mut().zip(texel) {
+                        *total += u32::from(channel);
+                    }
+                    count += 1;
+                }
+            }
+            let [r, g, b, a] = sum.map(|total| ((total + count / 2) / count) as u8);
+            pixels.push(Color32::from_rgba_premultiplied(r, g, b, a));
+        }
+    }
+    ColorImage::new([width, height], pixels)
 }

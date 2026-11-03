@@ -277,13 +277,13 @@ impl ColorImage {
         self.source_size
     }
 
-    /// Double the height until it is larger than `required_height`,
-    /// filling new rows with transparent pixels.
+    /// Double the height until it holds `required_height` rows, up to
+    /// `max_height` and no further, filling new rows with transparent pixels.
     ///
     /// Returns `true` if the image grew.
-    pub(crate) fn grow_to_min_height(&mut self, required_height: usize) -> bool {
-        while required_height >= self.height() {
-            self.resolution[1] *= 2;
+    pub(crate) fn grow_to_min_height(&mut self, required_height: usize, max_height: usize) -> bool {
+        while required_height > self.height() && self.height() < max_height {
+            self.resolution[1] = (self.resolution[1] * 2).min(max_height);
         }
 
         let num_pixels = self.width() * self.height();

@@ -101,6 +101,10 @@ impl FontCell {
 
     /// Render a glyph to a bitmap: a color glyph if the font has one, else the outline as coverage.
     ///
+    /// An outline whose box is larger than `max_extent` pixels on its longer side is
+    /// rasterized scaled down evenly to that extent. Returns the bitmap and the texels its
+    /// image holds per physical pixel of the glyph's box (1 unless it was scaled down).
+    ///
     /// Returns `None` if the glyph has neither (e.g. a space).
     fn rasterize_glyph(
         &mut self,
@@ -108,7 +112,8 @@ impl FontCell {
         glyph_id: GlyphId,
         bin: SubpixelBin,
         hinting_target: skrifa::outline::Target,
-    ) -> Option<GlyphBitmap> {
+        max_extent: usize,
+    ) -> Option<(GlyphBitmap, f32)> {
         let location: skrifa::instance::LocationRef<'_> = (&metrics.location).into();
 
         // Color emoji fonts often have empty outlines next to their bitmap or `COLR` glyphs,
@@ -116,7 +121,7 @@ impl FontCell {
         core::cfg_select! {
             feature = "color_fonts" => {
                 if let Some(bitmap) = self.rasterize_color_glyph(metrics, glyph_id, location) {
-                    return Some(bitmap);
+                    return Some((bitmap, 1.0));
                 }
             }
             _ => {}
@@ -159,14 +164,22 @@ impl FontCell {
         })?;
 
         let bounds = path.control_box().expand();
-        let width = bounds.width() as u16;
-        let height = bounds.height() as u16;
+        // The glyph is rasterized at its size in pixels, or scaled down evenly to the
+        // largest extent the atlas places; its box in pixels stays the same either way.
+        let raster_scale =
+            (max_extent as f64 / bounds.width().max(bounds.height())).min(1.0);
+        let raster_side =
+            |side: f64| ((side * raster_scale).ceil() as usize).min(max_extent) as u16;
+        let width = raster_side(bounds.width());
+        let height = raster_side(bounds.height());
         if width == 0 || height == 0 {
             return None;
         }
 
         let mut ctx = vello_cpu::RenderContext::new_with(width, height, render_settings());
-        ctx.set_transform(kurbo::Affine::translate((-bounds.x0, -bounds.y0)));
+        ctx.set_transform(
+            kurbo::Affine::scale(raster_scale) * kurbo::Affine::translate((-bounds.x0, -bounds.y0)),
+        );
         ctx.set_paint(color::OpaqueColor::<color::Srgb>::WHITE);
         ctx.fill_path(&path);
         let mut dest = vello_cpu::Pixmap::new(width, height);
@@ -181,11 +194,14 @@ impl FontCell {
             .collect();
         let image = ColorImage::new([width as usize, height as usize], pixels);
 
-        Some(GlyphBitmap {
-            image,
-            offset_px: vec2(bounds.x0 as f32, bounds.y0 as f32),
-            is_color: false,
-        })
+        Some((
+            GlyphBitmap {
+                image,
+                offset_px: vec2(bounds.x0 as f32, bounds.y0 as f32),
+                is_color: false,
+            },
+            raster_scale as f32,
+        ))
     }
 
     /// Does this glyph have a color bitmap (`sbix`, `CBDT`) or a `COLR` paint graph?
@@ -704,16 +720,20 @@ impl FontFace {
 
     /// Render a glyph to a bitmap: a color glyph if the font has one, else the outline as coverage.
     ///
+    /// An outline larger than `max_extent` pixels is rasterized scaled down to it. Returns the
+    /// bitmap and the texels its image holds per physical pixel of the glyph's box.
+    ///
     /// Not cached: see [`crate::text::glyph_atlas::GlyphAtlas::allocate_outline`].
     pub(crate) fn rasterize_glyph(
         &mut self,
         metrics: &StyledMetrics,
         glyph_id: GlyphId,
         bin: SubpixelBin,
-    ) -> Option<GlyphBitmap> {
+        max_extent: usize,
+    ) -> Option<(GlyphBitmap, f32)> {
         let hinting_target = self.tweak.hinting_target.into();
         self.font
-            .rasterize_glyph(metrics, glyph_id, bin, hinting_target)
+            .rasterize_glyph(metrics, glyph_id, bin, hinting_target, max_extent)
     }
 }
 
