@@ -349,6 +349,19 @@ impl FontsView<'_> {
         self.fonts.glyphs.atlas().resolution()
     }
 
+    /// Which font atlas the glyphs of a [`Galley`] laid out now are placed
+    /// in: a value no other atlas of this process has had.
+    ///
+    /// The atlas is made again when the fonts or the text options change and
+    /// when it fills up, and a [`Galley`] laid out against an earlier atlas
+    /// points at glyphs the new one does not hold, so a galley kept across
+    /// passes is painted only while this value is the one it was laid out
+    /// under.
+    #[inline]
+    pub fn atlas_generation(&self) -> u64 {
+        self.fonts.glyphs.generation()
+    }
+
     /// Width of this character in points.
     ///
     /// If the font doesn't exist, this will return `0.0`.

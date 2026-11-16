@@ -1,3 +1,5 @@
+use core::sync::atomic::{AtomicU64, Ordering};
+
 use emath::{NumExt as _, Vec2, vec2};
 use nohash_hasher::IntMap;
 use skrifa::GlyphId;
@@ -209,6 +211,9 @@ impl RasterGlyphKey {
 pub(crate) struct GlyphAtlas {
     atlas: TextureAtlas,
 
+    /// A value no other [`GlyphAtlas`] of this process has had. See [`Self::generation`].
+    generation: u64,
+
     /// Glyphs rendered from font outlines.
     outline_glyphs: IntMap<OutlineGlyphKey, GlyphAllocation>,
 
@@ -222,8 +227,10 @@ impl GlyphAtlas {
     pub fn new(options: TextOptions) -> Self {
         let texture_width = options.max_texture_side.at_most(16 * 1024);
         let initial_height = 32; // Keep initial font atlas small, so it is fast to upload to GPU. This will expand as needed anyways.
+        static GENERATION: AtomicU64 = AtomicU64::new(1);
         Self {
             atlas: TextureAtlas::new([texture_width, initial_height], options),
+            generation: GENERATION.fetch_add(1, Ordering::Relaxed),
             outline_glyphs: Default::default(),
             raster_glyphs: Default::default(),
         }
@@ -237,6 +244,15 @@ impl GlyphAtlas {
     #[inline]
     pub fn atlas(&self) -> &TextureAtlas {
         &self.atlas
+    }
+
+    /// Which atlas this is: a value no other atlas of this process has had.
+    ///
+    /// The atlas is made again when the fonts or the text options change and when it fills
+    /// up ([`Self::clear`]), and glyphs placed in an earlier atlas are not in the new one.
+    #[inline]
+    pub fn generation(&self) -> u64 {
+        self.generation
     }
 
     #[inline]
