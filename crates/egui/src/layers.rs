@@ -243,6 +243,15 @@ impl GraphicLayers {
         })
     }
 
+    /// Every layer holding a [`PaintList`], in paint order of [`Order`].
+    pub fn layer_ids(&self) -> impl Iterator<Item = LayerId> + '_ {
+        Order::ALL.iter().flat_map(move |&order| {
+            self.0[order as usize]
+                .keys()
+                .map(move |&id| LayerId::new(order, id))
+        })
+    }
+
     pub fn drain(
         &mut self,
         area_order: &[LayerId],
