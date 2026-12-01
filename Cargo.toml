@@ -105,7 +105,7 @@ harfrust = "0.15.0" # Can't update to 0.16+: it needs read-fonts 0.47, but fonti
 image = { version = "0.25.10", default-features = false } # `flate2` is held at 1.1.9 in `Cargo.lock`: 1.1.10 moved to miniz_oxide 0.9, duplicating the 0.8 that png needs
 itertools = "0.15.0"
 jiff = { version = "1.0", default-features = false }
-js-sys = "0.3.103"
+js-sys = "0.3.104"
 kittest = { version = "0.5.0" }
 log = { version = "0.4.35", features = ["std"] }
 mimalloc = "0.1.52"
@@ -161,13 +161,12 @@ vello_cpu = { version = "0.4.0", default-features = false, features = [
   "u8_pipeline",
   "f32_pipeline",
 ] }
-wasm-bindgen = "0.2.126" # Keep wasm-bindgen version in sync in: setup_web.sh, Cargo.toml, Cargo.lock, rust.yml. Don't update this spuriously, because of https://github.com/rerun-io/rerun/issues/8766
-wasm-bindgen-futures = "0.4.76"
+wasm-bindgen = "0.2.127" # Keep wasm-bindgen version in sync in: setup_web.sh, Cargo.toml, Cargo.lock, rust.yml. Don't update this spuriously, because of https://github.com/rerun-io/rerun/issues/8766
+wasm-bindgen-futures = "0.4.77"
 wayland-cursor = { version = "0.31.14", default-features = false }
-web-sys = "0.3.103"
+web-sys = "0.3.104"
 web-time = "1.1" # Timekeeping for native and web
 webbrowser = "1.2.4" # 1.2.2 fixes RUSTSEC-2026-0257 (`BROWSER` argument injection)
-# `wgpu` is held at 30.0.0 in `Cargo.lock`: 30.0.1 needs wasm-bindgen-futures 0.4.77, which would force a wasm-bindgen bump
 wgpu = { version = "30.0", default-features = false, features = ["std"] }
 windows-sys = "0.61.2"
 winit = { version = "0.30.13", default-features = false }
@@ -326,3 +325,13 @@ let_underscore_must_use = "allow"
 let_underscore_untyped = "allow"
 self_named_module_files = "allow" # Disabled waiting on https://github.com/rust-lang/rust-clippy/issues/9602
 significant_drop_tightening = "allow" # Too many false positives
+
+# wgpu from the OrigoZero/wgpu fork: upstream's development branch past
+# wgpu 30 with the fork's changes on top (its branch `zero`), the
+# wgpu egui-wgpu builds on.
+[patch.crates-io]
+wgpu = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
+wgpu-core = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
+wgpu-hal = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
+wgpu-types = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
+naga = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
