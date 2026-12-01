@@ -144,7 +144,7 @@ wayland-cursor = { version = "0.31.11", default-features = false }
 web-sys = "0.3.104"
 web-time = "1.1.0" # Timekeeping for native and web
 webbrowser = "1.0.5"
-wgpu = { version = "30.0.1", default-features = false, features = ["std"] }
+wgpu = { version = "30.0", default-features = false, features = ["std"] }
 windows-sys = "0.61.2"
 winit = { version = "0.30.13", default-features = false }
 
@@ -368,3 +368,13 @@ map_unwrap_or = "allow" # so is this one
 self_named_module_files = "allow" # Disabled waiting on https://github.com/rust-lang/rust-clippy/issues/9602
 significant_drop_tightening = "allow" # Too many false positives
 wildcard_imports = "allow" # `use crate::*` is useful to avoid merge conflicts when adding/removing imports
+
+# wgpu from the OrigoZero/wgpu fork: upstream's development branch past
+# wgpu 30 with the fork's changes on top (the branch `zero` moves to), the
+# wgpu egui-wgpu builds on.
+[patch.crates-io]
+wgpu = { git = "https://github.com/OrigoZero/wgpu", rev = "b678c8e0e31f2656591cbf63b8264d9a0842adea" }
+wgpu-core = { git = "https://github.com/OrigoZero/wgpu", rev = "b678c8e0e31f2656591cbf63b8264d9a0842adea" }
+wgpu-hal = { git = "https://github.com/OrigoZero/wgpu", rev = "b678c8e0e31f2656591cbf63b8264d9a0842adea" }
+wgpu-types = { git = "https://github.com/OrigoZero/wgpu", rev = "b678c8e0e31f2656591cbf63b8264d9a0842adea" }
+naga = { git = "https://github.com/OrigoZero/wgpu", rev = "b678c8e0e31f2656591cbf63b8264d9a0842adea" }
