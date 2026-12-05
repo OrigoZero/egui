@@ -1,4 +1,4 @@
-#![expect(deprecated)] // TODO(emilk): Remove legacy panels
+//! Per-pass state, which is reset at the start of each pass.
 
 use ahash::HashMap;
 
@@ -45,7 +45,7 @@ pub struct PerLayerState {
     pub widget_with_tooltip: Option<Id>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub struct ScrollTarget {
     // The range that the scroll area should scroll to.
     pub range: Rangef,
@@ -203,27 +203,13 @@ pub struct PassState {
 
     /// What the root UI had available at the end of the previous pass.
     ///
-    /// Only set if [`crate::Context::run_ui`] has been called.
+    /// Only set if [`crate::Context::run_ui`] or [`crate::Context::root_ui`] has been called.
     pub root_ui_available_rect: Option<Rect>,
 
     /// What the root UI had used at the end of the previous pass.
     ///
-    /// Only set if [`crate::Context::run_ui`] has been called.
+    /// Only set if [`crate::Context::run_ui`] or [`crate::Context::root_ui`] has been called.
     pub root_ui_min_rect: Option<Rect>,
-
-    /// Starts off as the `screen_rect`, shrinks as panels are added.
-    /// The [`crate::CentralPanel`] does not change this.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub available_rect: Rect,
-
-    /// Starts off as the `screen_rect`, shrinks as panels are added.
-    /// The [`crate::CentralPanel`] retracts from this.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub unused_rect: Rect,
-
-    /// How much space is used by panels.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub used_by_panels: Rect,
 
     /// The current scroll area should scroll to this range (horizontal, vertical).
     pub scroll_target: [Option<ScrollTarget>; 2],
@@ -241,11 +227,17 @@ pub struct PassState {
 
     pub accesskit_state: Option<AccessKitPassState>,
 
+    /// The embedded views on screen this pass, in the order they were added.
+    pub(crate) embedded_views: Vec<crate::embedded_view::EmbeddedViewShown>,
+
     /// Highlight these widgets the next pass.
     pub highlight_next_pass: IdSet,
 
     #[cfg(debug_assertions)]
     pub debug_rect: Option<DebugRect>,
+
+    #[cfg(debug_assertions)]
+    pub(crate) widget_id_change_warning_exclusions: Vec<Rect>,
 }
 
 impl Default for PassState {
@@ -257,22 +249,23 @@ impl Default for PassState {
             tooltips: Default::default(),
             root_ui_available_rect: None,
             root_ui_min_rect: None,
-            available_rect: Rect::NAN,
-            unused_rect: Rect::NAN,
-            used_by_panels: Rect::NAN,
             scroll_target: [None, None],
             scroll_delta: (Vec2::default(), style::ScrollAnimation::none()),
             accesskit_state: None,
+            embedded_views: Vec::new(),
             highlight_next_pass: Default::default(),
 
             #[cfg(debug_assertions)]
             debug_rect: None,
+
+            #[cfg(debug_assertions)]
+            widget_id_change_warning_exclusions: Vec::new(),
         }
     }
 }
 
 impl PassState {
-    pub(crate) fn begin_pass(&mut self, content_rect: Rect) {
+    pub(crate) fn begin_pass(&mut self) {
         profiling::function_scope!();
         let Self {
             used_ids,
@@ -281,16 +274,17 @@ impl PassState {
             layers,
             root_ui_available_rect,
             root_ui_min_rect,
-            available_rect,
-            unused_rect,
-            used_by_panels,
             scroll_target,
             scroll_delta,
             accesskit_state,
+            embedded_views,
             highlight_next_pass,
 
             #[cfg(debug_assertions)]
             debug_rect,
+
+            #[cfg(debug_assertions)]
+            widget_id_change_warning_exclusions,
         } = self;
 
         used_ids.clear();
@@ -299,85 +293,18 @@ impl PassState {
         layers.clear();
         *root_ui_available_rect = None;
         *root_ui_min_rect = None;
-        *available_rect = content_rect;
-        *unused_rect = content_rect;
-        *used_by_panels = Rect::NOTHING;
         *scroll_target = [None, None];
         *scroll_delta = Default::default();
+        embedded_views.clear();
 
         #[cfg(debug_assertions)]
         {
             *debug_rect = None;
+            widget_id_change_warning_exclusions.clear();
         }
 
         *accesskit_state = None;
 
         highlight_next_pass.clear();
-    }
-
-    /// How much space is still available after panels has been added.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn available_rect(&self) -> Rect {
-        debug_assert!(
-            self.available_rect.is_finite(),
-            "Called `available_rect()` before `Context::run()`"
-        );
-        self.available_rect
-    }
-
-    /// Shrink `available_rect`.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn allocate_left_panel(&mut self, panel_rect: Rect) {
-        debug_assert!(
-            panel_rect.min.distance(self.available_rect.min) < 0.1,
-            "Mismatching left panel. You must not create a panel from within another panel."
-        );
-        self.available_rect.min.x = panel_rect.max.x;
-        self.unused_rect.min.x = panel_rect.max.x;
-        self.used_by_panels |= panel_rect;
-    }
-
-    /// Shrink `available_rect`.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn allocate_right_panel(&mut self, panel_rect: Rect) {
-        debug_assert!(
-            panel_rect.max.distance(self.available_rect.max) < 0.1,
-            "Mismatching right panel. You must not create a panel from within another panel."
-        );
-        self.available_rect.max.x = panel_rect.min.x;
-        self.unused_rect.max.x = panel_rect.min.x;
-        self.used_by_panels |= panel_rect;
-    }
-
-    /// Shrink `available_rect`.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn allocate_top_panel(&mut self, panel_rect: Rect) {
-        debug_assert!(
-            panel_rect.min.distance(self.available_rect.min) < 0.1,
-            "Mismatching top panel. You must not create a panel from within another panel."
-        );
-        self.available_rect.min.y = panel_rect.max.y;
-        self.unused_rect.min.y = panel_rect.max.y;
-        self.used_by_panels |= panel_rect;
-    }
-
-    /// Shrink `available_rect`.
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn allocate_bottom_panel(&mut self, panel_rect: Rect) {
-        debug_assert!(
-            panel_rect.max.distance(self.available_rect.max) < 0.1,
-            "Mismatching bottom panel. You must not create a panel from within another panel."
-        );
-        self.available_rect.max.y = panel_rect.min.y;
-        self.unused_rect.max.y = panel_rect.min.y;
-        self.used_by_panels |= panel_rect;
-    }
-
-    #[deprecated = "Only used by legacy Context-Panels"]
-    pub(crate) fn allocate_central_panel(&mut self, panel_rect: Rect) {
-        // Note: we do not shrink `available_rect`, because
-        // we allow windows to cover the CentralPanel.
-        self.unused_rect = Rect::NOTHING; // Nothing left unused after this
-        self.used_by_panels |= panel_rect;
     }
 }

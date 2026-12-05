@@ -96,7 +96,7 @@ impl Default for ColorPickerTranslations {
 
 /// Where a context keeps the translations stated for it.
 fn translations_id() -> Id {
-    Id::new("egui::translations")
+    Id::unique("egui::translations")
 }
 
 fn english() -> Arc<Translations> {

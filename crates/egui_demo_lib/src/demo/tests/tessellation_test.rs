@@ -175,20 +175,20 @@ impl crate::View for TessellationTest {
 
             egui::Grid::new("TessellationOptions")
                 .num_columns(2)
-                .spacing([12.0, 8.0])
-                .striped(true)
                 .show(ui, |ui| {
-                    ui.label("Magnification");
+                    let label = ui.label("Magnification");
                     ui.add(
                         egui::DragValue::new(magnification_pixel_size)
                             .speed(0.5)
                             .range(1.0..=32.0),
-                    );
+                    )
+                    .labelled_by(label.id);
                     ui.end_row();
 
-                    ui.label("Feathering width");
+                    let label = ui.label("Feathering width");
                     ui.horizontal(|ui| {
-                        ui.checkbox(&mut tessellation_options.feathering, "");
+                        ui.checkbox(&mut tessellation_options.feathering, "")
+                            .labelled_by(label.id);
                         ui.add_enabled(
                             tessellation_options.feathering,
                             egui::DragValue::new(
@@ -197,12 +197,13 @@ impl crate::View for TessellationTest {
                             .speed(0.1)
                             .range(0.0..=4.0)
                             .suffix(" px"),
-                        );
+                        )
+                        .labelled_by(label.id);
                     });
                     ui.end_row();
 
-                    ui.label("Paint edges");
-                    ui.checkbox(&mut self.paint_edges, "");
+                    let label = ui.label("Paint edges");
+                    ui.checkbox(&mut self.paint_edges, "").labelled_by(label.id);
                     ui.end_row();
                 });
 
@@ -222,7 +223,7 @@ impl crate::View for TessellationTest {
                 let mut tessellator = epaint::Tessellator::new(
                     1.0,
                     *tessellation_options,
-                    ui.fonts(|f| f.font_image_size()),
+                    ui.fonts(|f| f.font_image_resolution()),
                     vec![],
                 );
                 tessellator.tessellate_rect(&shape, &mut mesh);
@@ -254,12 +255,12 @@ impl crate::View for TessellationTest {
                     let pixel_color = Color32::GRAY;
                     for yi in 0.. {
                         let y = (yi as f32 + 0.5) * magnification_pixel_size;
-                        if y > canvas.height() / 2.0 {
+                        if y > canvas.height() * 0.5 {
                             break;
                         }
                         for xi in 0.. {
                             let x = (xi as f32 + 0.5) * magnification_pixel_size;
-                            if x > canvas.width() / 2.0 {
+                            if x > canvas.width() * 0.5 {
                                 break;
                             }
                             for offset in [vec2(x, y), vec2(x, -y), vec2(-x, y), vec2(-x, -y)] {
@@ -284,7 +285,9 @@ fn rect_shape_ui(ui: &mut egui::Ui, shape: &mut RectShape) {
             for (name, prefab) in TessellationTest::interesting_shapes() {
                 ui.selectable_value(shape, prefab, name);
             }
-        });
+        })
+        .response
+        .on_hover_text("Pick a prefab shape");
 
     ui.add_space(4.0);
 
@@ -302,60 +305,59 @@ fn rect_shape_ui(ui: &mut egui::Ui, shape: &mut RectShape) {
 
     let round_to_pixels = round_to_pixels.get_or_insert(true);
 
-    egui::Grid::new("RectShape")
-        .num_columns(2)
-        .spacing([12.0, 8.0])
-        .striped(true)
-        .show(ui, |ui| {
-            ui.label("Size");
-            ui.horizontal(|ui| {
-                let mut size = rect.size();
-                ui.add(
-                    egui::DragValue::new(&mut size.x)
-                        .speed(0.2)
-                        .range(0.0..=64.0),
-                );
-                ui.add(
-                    egui::DragValue::new(&mut size.y)
-                        .speed(0.2)
-                        .range(0.0..=64.0),
-                );
-                *rect = Rect::from_center_size(Pos2::ZERO, size);
-            });
-            ui.end_row();
-
-            ui.label("Corner radius");
-            ui.add(corner_radius);
-            ui.end_row();
-
-            ui.label("Fill");
-            ui.color_edit_button_srgba(fill);
-            ui.end_row();
-
-            ui.label("Stroke");
-            ui.add(stroke);
-            ui.end_row();
-
-            ui.label("Stroke kind");
-            ui.horizontal(|ui| {
-                ui.selectable_value(stroke_kind, StrokeKind::Inside, "Inside");
-                ui.selectable_value(stroke_kind, StrokeKind::Middle, "Middle");
-                ui.selectable_value(stroke_kind, StrokeKind::Outside, "Outside");
-            });
-            ui.end_row();
-
-            ui.label("Blur width");
+    egui::Grid::new("RectShape").num_columns(2).show(ui, |ui| {
+        ui.label("Size");
+        ui.horizontal(|ui| {
+            let mut size = rect.size();
             ui.add(
-                egui::DragValue::new(blur_width)
-                    .speed(0.5)
-                    .range(0.0..=20.0),
-            );
-            ui.end_row();
-
-            ui.label("Round to pixels");
-            ui.checkbox(round_to_pixels, "");
-            ui.end_row();
+                egui::DragValue::new(&mut size.x)
+                    .speed(0.2)
+                    .range(0.0..=64.0),
+            )
+            .on_hover_text("Width");
+            ui.add(
+                egui::DragValue::new(&mut size.y)
+                    .speed(0.2)
+                    .range(0.0..=64.0),
+            )
+            .on_hover_text("Height");
+            *rect = Rect::from_center_size(Pos2::ZERO, size);
         });
+        ui.end_row();
+
+        ui.label("Corner radius");
+        ui.add(corner_radius);
+        ui.end_row();
+
+        ui.label("Fill");
+        ui.color_edit_button_srgba(fill);
+        ui.end_row();
+
+        ui.label("Stroke");
+        ui.add(stroke);
+        ui.end_row();
+
+        ui.label("Stroke kind");
+        ui.horizontal(|ui| {
+            ui.selectable_value(stroke_kind, StrokeKind::Inside, "Inside");
+            ui.selectable_value(stroke_kind, StrokeKind::Middle, "Middle");
+            ui.selectable_value(stroke_kind, StrokeKind::Outside, "Outside");
+        });
+        ui.end_row();
+
+        let label = ui.label("Blur width");
+        ui.add(
+            egui::DragValue::new(blur_width)
+                .speed(0.5)
+                .range(0.0..=20.0),
+        )
+        .labelled_by(label.id);
+        ui.end_row();
+
+        let label = ui.label("Round to pixels");
+        ui.checkbox(round_to_pixels, "").labelled_by(label.id);
+        ui.end_row();
+    });
 }
 
 #[cfg(test)]

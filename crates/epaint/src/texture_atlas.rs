@@ -111,7 +111,7 @@ impl TextureAtlas {
         //     let hw = w as i32 / 2;
         const LARGEST_CIRCLE_RADIUS: f32 = 8.0; // keep small so that the initial texture atlas is small
         for i in 0.. {
-            let r = 2.0_f32.powf(i as f32 / 2.0 - 1.0);
+            let r = 2.0_f32.powf(i as f32 * 0.5 - 1.0);
             if r > LARGEST_CIRCLE_RADIUS {
                 break;
             }
@@ -123,8 +123,9 @@ impl TextureAtlas {
                     let distance_to_center = ((dx * dx + dy * dy) as f32).sqrt();
                     let coverage =
                         remap_clamp(distance_to_center, (r - 0.5)..=(r + 0.5), 1.0..=0.0);
-                    image[((x as i32 + hw + dx) as usize, (y as i32 + hw + dy) as usize)] =
-                        options.alpha_from_coverage.color_from_coverage(coverage);
+                    image[((x as i32 + hw + dx) as usize, (y as i32 + hw + dy) as usize)] = options
+                        .color_transfer_function
+                        .color_from_coverage(coverage);
                 }
             }
             atlas.discs.push(PrerasterizedDisc {
@@ -145,15 +146,15 @@ impl TextureAtlas {
         &self.options
     }
 
-    pub fn size(&self) -> [usize; 2] {
-        self.image.size
+    pub fn resolution(&self) -> [usize; 2] {
+        self.image.resolution()
     }
 
     /// Returns the locations and sizes of pre-rasterized discs (filled circles) in this atlas.
     pub fn prepared_discs(&self) -> Vec<PreparedDisc> {
-        let size = self.size();
-        let inv_w = 1.0 / size[0] as f32;
-        let inv_h = 1.0 / size[1] as f32;
+        let resolution = self.resolution();
+        let inv_w = 1.0 / resolution[0] as f32;
+        let inv_h = 1.0 / resolution[1] as f32;
         self.discs
             .iter()
             .map(|disc| {
@@ -204,7 +205,7 @@ impl TextureAtlas {
     pub fn take_delta(&mut self) -> Option<ImageDelta> {
         let texture_options = Self::texture_options();
 
-        let dirty = std::mem::replace(&mut self.dirty, Rectu::NOTHING);
+        let dirty = core::mem::replace(&mut self.dirty, Rectu::NOTHING);
         if dirty == Rectu::NOTHING {
             None
         } else if dirty == Rectu::EVERYTHING {
@@ -279,7 +280,7 @@ impl TextureAtlas {
         }
 
         let required_height = self.cursor.1 + self.row_height;
-        if self.grow_to_min_height(required_height) {
+        if self.image.grow_to_min_height(required_height, self.max_height()) {
             self.dirty = Rectu::EVERYTHING;
         }
 
@@ -292,25 +293,6 @@ impl TextureAtlas {
         self.dirty.max_y = self.dirty.max_y.max(pos.1 + h);
 
         (pos, &mut self.image)
-    }
-
-    /// Doubles the image's height until it holds `required_height` rows, at
-    /// most up to [`Self::max_height`]. Returns whether the image grew.
-    fn grow_to_min_height(&mut self, required_height: usize) -> bool {
-        let max_height = self.max_height();
-        while required_height > self.image.height() && self.image.height() < max_height {
-            self.image.size[1] = (self.image.size[1] * 2).min(max_height);
-        }
-
-        if self.image.width() * self.image.height() > self.image.pixels.len() {
-            self.image.pixels.resize(
-                self.image.width() * self.image.height(),
-                Color32::TRANSPARENT,
-            );
-            true
-        } else {
-            false
-        }
     }
 }
 
@@ -339,7 +321,7 @@ mod tests {
         for round in 0..40 {
             let (w, h) = sizes[round % sizes.len()];
             let ((x, y), image) = atlas.allocate((w, h));
-            let [iw, ih] = image.size;
+            let [iw, ih] = image.resolution();
             assert!(
                 x + w <= iw && y + h <= ih,
                 "round {round}: a {w}x{h} rect at ({x}, {y}) lies outside the {iw}x{ih} image"
@@ -372,7 +354,7 @@ mod tests {
         let last = SIDE - (y + h + 1);
         let ((_, y), image) = atlas.allocate((SIDE, last));
         assert_eq!(y + last, SIDE, "the rect ends on the atlas's last row");
-        assert_eq!(image.size, [SIDE, SIDE]);
+        assert_eq!(image.resolution(), [SIDE, SIDE]);
         assert!(atlas.fill_ratio() <= 1.0, "nothing overflowed");
     }
 }

@@ -14,6 +14,437 @@ This file is updated upon each release.
 Changes since the last release can be found at <https://github.com/emilk/egui/compare/latest...HEAD> or by running the `scripts/generate_changelog.py` script.
 
 
+## 0.38.0 - `egui::EmbeddedView`
+
+### Highlights
+
+#### `egui::EmbeddedView` and [egui_webview](https://github.com/rerun-io/egui_crates/tree/main/crates/egui_webview)
+
+`EmbeddedWidget` is a new utility widget that can be used to embed native ui inside an egui app. Examples for this could
+be video players, a map view or webviews.
+
+We are working on a `WebView` widget for egui over on our [egui_crates repo](https://github.com/rerun-io/egui_crates/tree/main/crates/egui_webview).
+Currently, it has support for using iframes on the web and chromium embedded on native. We're still working on a 
+macOS and Windows backend to use the system WebView engine there (WKWebView or WebView2), but for now chromium will 
+work everywhere.
+
+There are two ways to show native views:
+
+##### `EmbeddedViewPlacement::Below`
+The egui surface needs to be transparent, and the native widget is rendered below egui. When placing the `EmbeddedView`,
+a hole is cut into the egui surface, using `Shape::Clear`, so that the native view will show through.
+`PlatformOutput` will contain a new `EmbeddedViewOutput` for each `EmbeddedView`. It's `view_input_areas` needs to be
+used to pass input events through to the native widget below. On the web, eframe does this for us. Natively, this 
+has to be done by the native view implementation (e.g. in `egui_webview`).
+
+##### `EmbeddedViewPlacement::Above`
+Here, the native view is rendered above eguis surface. Again, we should `EmbeddedViewOutput`, but this time to clip the
+native views painting to the `view_paint_areas` and its input to the `view_input_areas`. 
+This method has the drawback that any egui popups shown above the native view won't show their shadows or backdrops 
+in the area of the embedded widget. So it should only be used when the egui surface doesn't support transparency
+(e.g. windows with vulkan or gl rendering) or if the native widget should support transparency. 
+
+
+https://github.com/user-attachments/assets/bf9e9307-91f8-43db-b15c-b9085bbc52e9
+
+
+### ⭐ Added
+* Add `egui::EmbeddedView` for easier integration of OS widgets [#8854](https://github.com/emilk/egui/pull/8854) by [@lucasmerlin](https://github.com/lucasmerlin)
+* `focused_via`: which `FocusDirection` gave the widget focus? [#8878](https://github.com/emilk/egui/pull/8878) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `Ui::resize_line_stroke` for splitters and resize lines [#8903](https://github.com/emilk/egui/pull/8903) by [@emilk](https://github.com/emilk)
+* Add `LayoutSection::wrap_indent` for hanging indents [#8939](https://github.com/emilk/egui/pull/8939) by [@emilk](https://github.com/emilk)
+* Add `CodeVisuals::stroke` and `TextFormat::background_stroke` [#8940](https://github.com/emilk/egui/pull/8940) by [@emilk](https://github.com/emilk)
+* Add `ViewportInfo::monitor_refresh_rate` [#8950](https://github.com/emilk/egui/pull/8950) by [@emilk](https://github.com/emilk)
+* Add `TableStyle` with the colors of tables [#8980](https://github.com/emilk/egui/pull/8980) by [@emilk](https://github.com/emilk)
+* Add `GridStyle` [#8989](https://github.com/emilk/egui/pull/8989) by [@emilk](https://github.com/emilk)
+* Add lines, an outline, and rounded corners to `egui_extras::Table` [#8983](https://github.com/emilk/egui/pull/8983) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Make the internals of `ColorImage` private [#8714](https://github.com/emilk/egui/pull/8714) by [@emilk](https://github.com/emilk)
+* Derive `Copy` for more small plain-data types [#8869](https://github.com/emilk/egui/pull/8869) by [@emilk](https://github.com/emilk)
+* Export types that were reachable but could not be named [#8870](https://github.com/emilk/egui/pull/8870) by [@emilk](https://github.com/emilk)
+* Make `CollapsingHeader` take atoms instead of `WidgetText` [#8780](https://github.com/emilk/egui/pull/8780) by [@emilk](https://github.com/emilk)
+* Make inline code prettier: rounded corners, padding, and text color [#8872](https://github.com/emilk/egui/pull/8872) by [@emilk](https://github.com/emilk)
+* Delay and fade in the hover highlight of resize lines and scroll bars [#8902](https://github.com/emilk/egui/pull/8902) by [@emilk](https://github.com/emilk)
+* Give `Grid` its own `TableStyle`, and stripe tables by default [#8987](https://github.com/emilk/egui/pull/8987) by [@emilk](https://github.com/emilk)
+* Pad `Grid` cells with `TableStyle::cell_margin` [#8981](https://github.com/emilk/egui/pull/8981) by [@emilk](https://github.com/emilk)
+* Allow child UIs to opt out of inherited sizing mode [#8762](https://github.com/emilk/egui/pull/8762) by [@yay](https://github.com/yay)
+* Pad `egui_extras::Table` cells with `TableStyle::cell_margin` [#8982](https://github.com/emilk/egui/pull/8982) by [@emilk](https://github.com/emilk)
+* Snap the text of a `TextEdit` to the pixel grid [#9000](https://github.com/emilk/egui/pull/9000) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove unused `Style::compact_menu_style` [#8909](https://github.com/emilk/egui/pull/8909) by [@IG-ABHINAV](https://github.com/IG-ABHINAV)
+
+### 🐛 Fixed
+* Purge stale entries from the debug `Id` and `IdSalt` source maps [#8754](https://github.com/emilk/egui/pull/8754) by [@emilk](https://github.com/emilk)
+* `Sides`: don't let the shrinking side paint over the other side [#8783](https://github.com/emilk/egui/pull/8783) by [@emilk](https://github.com/emilk)
+* Don't break lines at narrow no-break space (U+202F) or figure space (U+2007) [#8845](https://github.com/emilk/egui/pull/8845) by [@emilk](https://github.com/emilk)
+* Fix rendering with `vello_cpu` `multithreading` feature [#8641](https://github.com/emilk/egui/pull/8641) by [@Quackdoc](https://github.com/Quackdoc)
+* Fix missing fullwidth forms and CJK punctuation from system fonts [#8849](https://github.com/emilk/egui/pull/8849) by [@TakahiroNago](https://github.com/TakahiroNago)
+* Fix the first frame's content_rect when the zoom factor is set before it [#8892](https://github.com/emilk/egui/pull/8892) by [@atishay-kasliwal](https://github.com/atishay-kasliwal)
+* Fix Escape not cancelling a `DragValue` edit with `update_while_editing(false)` [#8924](https://github.com/emilk/egui/pull/8924) by [@d3bgger](https://github.com/d3bgger)
+* Fix context menu closing when its widget is secondary-clicked again [#8925](https://github.com/emilk/egui/pull/8925) by [@derekmwright](https://github.com/derekmwright)
+* Fix `CompletionPopup` never coming back after Escape [#8901](https://github.com/emilk/egui/pull/8901) by [@YashvanthSankar](https://github.com/YashvanthSankar)
+* Don't interrupt IME composition when re-requesting existing focus [#8885](https://github.com/emilk/egui/pull/8885) by [@abdorah](https://github.com/abdorah)
+* Don't grow a window when its title bar icons are taller than the heading [#8929](https://github.com/emilk/egui/pull/8929) by [@atishay-kasliwal](https://github.com/atishay-kasliwal)
+* Fix panic in `Context::fonts` when called before first frame [#8954](https://github.com/emilk/egui/pull/8954) by [@emilk](https://github.com/emilk)
+* Resize `CompletionPopup` when the number of suggestions changes [#8932](https://github.com/emilk/egui/pull/8932) by [@atishay-kasliwal](https://github.com/atishay-kasliwal)
+* Window: apply `current_pos` in title-bar drag mode [#8955](https://github.com/emilk/egui/pull/8955) by [@tyldx](https://github.com/tyldx)
+* Center singleline `TextEdit` text vertically by default [#8993](https://github.com/emilk/egui/pull/8993) by [@emilk](https://github.com/emilk)
+* Fix alignment of text inside atoms that are larger than the text [#8997](https://github.com/emilk/egui/pull/8997) by [@emilk](https://github.com/emilk)
+
+### 🚀 Performance
+* Speed up glyph rasterizer [#8789](https://github.com/emilk/egui/pull/8789) by [@qarmin](https://github.com/qarmin)
+
+
+## 0.37.0 - Colored emojis! 🚀
+
+### Highlights ✨
+
+#### Emoji and glyph support
+egui can now render _any_ glyph that is supported on your system, including colored emojis and non-Latin scripts.
+
+To enable this, the integration has to use one of two APIs:
+
+* `Context::add_glyph_rasterizer(GlyphRasterizer)`: a `GlyphRasterizer` renders a single glyph. `eframe` uses this on web to render individual glyphs to an off-screen canvas [#8490](https://github.com/emilk/egui/pull/8490), [#8545](https://github.com/emilk/egui/pull/8545).
+* `Context::add_font_provider(Arc<dyn FontProvider>)`: lets egui find and load whole fonts at runtime. Native `eframe` uses this through the new `egui_system_font_provider` crate, which lists system fonts with [`fontique`](https://crates.io/crates/fontique) [#8512](https://github.com/emilk/egui/pull/8512).
+
+#### Completion popup
+We've added a new `CompletionPopup` widget that adds autocomplete to a `TextEdit`.
+You can use it e.g. to add emoji selection like in discord:
+
+
+https://github.com/user-attachments/assets/f688eca0-cedf-4d17-99b6-5158cccfdbda
+
+
+#### Experimental theme customizations
+This release adds a theme plugin system [#8153](https://github.com/emilk/egui/pull/8153) by [@AdrienZianne](https://github.com/AdrienZianne). Enable the new `experimental` feature flag, and there will be a
+new `StyleProvider` trait, which can be used to customize visuals for a widget based on the provided classes.
+```rust
+/// Implement the trait for each Widget you'd like to customize
+impl StyleProvider<ButtonStyle> for MyTheme {
+  fn style(&mut self, args: &StyleArgs<'_>) -> ButtonStyle {
+    // You could construct ButtonStyle from scratch, or extend eguis built in style:
+    let mut style: ButtonStyle = DefaultStyle.style(args);
+    if args.has_class("primary") {
+      style.atom_layout.frame.fill = hex_color!("#FF0000");
+    }
+    style
+  }
+}
+
+/// Register all your custom style providers
+fn init(ctx: &Context) {
+  ctx.add_widget_theme::<ButtonStyle>(MyTheme);
+  ctx.add_widget_theme::<CheckboxStyle>(MyTheme);
+  // ...
+}
+```
+
+#### Record videos of integration tests
+Reading an integration test to understand what its doing can be challenging, so we've added a `egui_kittest/video` 
+feature that records a mp4 video from it, using `ffmpeg`! Enable it and pass `EGUI_KITTEST_RECORD=1` or `EGUI_KITTEST_RECORD=open`,
+and a video of the test will be recorded. This is an example from one of our more complex rerun integration tests:
+
+
+https://github.com/user-attachments/assets/6c8e2b15-4316-42a1-b18a-2f2fb6864db9
+
+
+
+
+#### Improved accessibility
+* Better popup, menu, modal and panel trees [#8581](https://github.com/emilk/egui/pull/8581).
+* AccessKit support on panel resize handles [#8578](https://github.com/emilk/egui/pull/8578) by [@YuEfSaEDU](https://github.com/YuEfSaEDU).
+* `WidgetType` is replaced with `accesskit::Role` (re-exported as `egui::Role`) [#8555](https://github.com/emilk/egui/pull/8555).
+* New `Response::accessible_name`, `Ui::label_inputs_by` / `Ui::name_inputs`, and `Area::role` [#8604](https://github.com/emilk/egui/pull/8604), [#8608](https://github.com/emilk/egui/pull/8608), [#8612](https://github.com/emilk/egui/pull/8612).
+* Invisible widgets are now hidden from the accessibility tree [#8621](https://github.com/emilk/egui/pull/8621).
+* Improved arrow key navigation within menus [#8548](https://github.com/emilk/egui/pull/8548) by [@pederbe](https://github.com/pederbe)
+
+  https://github.com/user-attachments/assets/ab5270f1-2221-4c69-9398-50cadbc2bb41
+
+
+#### Other
+* Paste images from the clipboard: `Event::PasteImage` [#8472](https://github.com/emilk/egui/pull/8472) by [@BernardDGS](https://github.com/BernardDGS).
+* `Aligned` container, e.g. for centering a group of widgets [#8540](https://github.com/emilk/egui/pull/8540)
+* `CompletionPopup` for code completion over a `TextEdit` [#8529](https://github.com/emilk/egui/pull/8529)
+* `RangeSlider` [#8580](https://github.com/emilk/egui/pull/8580) by [@gavrelina](https://github.com/gavrelina)
+* Atoms: `AtomLayout` is split into `WidgetAtom` and `ContainerAtom` [#8222](https://github.com/emilk/egui/pull/8222).
+* Some style tweaks: roomier buttons and a larger corner radius [#8617](https://github.com/emilk/egui/pull/8617), [#8445](https://github.com/emilk/egui/pull/8445).
+* Nicer kinetic scrolling with rubber-banding on overshoot [#8662](https://github.com/emilk/egui/pull/8662), [#8663](https://github.com/emilk/egui/pull/8663)
+
+### ⚠️ Breaking changes
+* `default_fonts` is no longer a default feature [#8583](https://github.com/emilk/egui/pull/8583).
+* `ViewportCommand::Screenshot` now uses a callback [#8489](https://github.com/emilk/egui/pull/8489).
+* `Id::new`, `AsId` and `From<&str> for Id` are all deprecated [#8534](https://github.com/emilk/egui/pull/8534), [#8586](https://github.com/emilk/egui/pull/8586).
+* New: `Id::unique`, `IdSaltSet`, `IdSaltMap` [#8534](https://github.com/emilk/egui/pull/8534), [#8590](https://github.com/emilk/egui/pull/8590).
+* `Panel` constructors take `impl AsIdSalt` [#8592](https://github.com/emilk/egui/pull/8592).
+
+### ⭐ Added
+* Add `epaint::RoundedRect` primitive [#8440](https://github.com/emilk/egui/pull/8440) by [@emilk](https://github.com/emilk)
+* Add `BandShape` [#8476](https://github.com/emilk/egui/pull/8476) by [@emilk](https://github.com/emilk)
+* Allow transforming after shapes were tessellated and rounded [#8587](https://github.com/emilk/egui/pull/8587) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `AtomLayoutStyle` [#8465](https://github.com/emilk/egui/pull/8465) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `AtomKind::Paint` [#8524](https://github.com/emilk/egui/pull/8524) by [@lucasmerlin](https://github.com/lucasmerlin)
+* StyleProvider for TextEdit and DragValue [#8455](https://github.com/emilk/egui/pull/8455) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `WidgetText::concat` for joining differently styled `RichText`s [#8538](https://github.com/emilk/egui/pull/8538) by [@emilk](https://github.com/emilk)
+* Add `RichText::color_override` to read the explicit text color [#8564](https://github.com/emilk/egui/pull/8564) by [@pederbe](https://github.com/pederbe)
+* Add `CollapsingHeader::custom` for collapsing headers with a custom header UI [#8549](https://github.com/emilk/egui/pull/8549) by [@Its-Just-Nans](https://github.com/Its-Just-Nans)
+* Add `MenuConfig::submenu_gap` to override the hardcoded gap between a menu and its submenus [#8338](https://github.com/emilk/egui/pull/8338) by [@kiwirm](https://github.com/kiwirm)
+* Allow explicit popup sizing passes [#8407](https://github.com/emilk/egui/pull/8407) by [@yay](https://github.com/yay)
+* Add `Context::root_ui` and `Context::run_pass` [#8535](https://github.com/emilk/egui/pull/8535) by [@emilk](https://github.com/emilk)
+* Add `Context::set_repaint_observer` [#8644](https://github.com/emilk/egui/pull/8644) by [@syl20bnr](https://github.com/syl20bnr)
+* Add `Plugin::on_exit` [#8527](https://github.com/emilk/egui/pull/8527) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `Response::container_hovered`, `container_clicked`, `container_context_menu`, etc [#8537](https://github.com/emilk/egui/pull/8537) by [@emilk](https://github.com/emilk)
+* Make `Areas::set_state` public [#8645](https://github.com/emilk/egui/pull/8645) by [@syl20bnr](https://github.com/syl20bnr)
+* IdTypeMap: add iterator iter_temp_by_type (analogous to remove_by_type) [#8672](https://github.com/emilk/egui/pull/8672) by [@the-maddin](https://github.com/the-maddin)
+* Add `Key`s specific to Windows & Mac keyboards [#8373](https://github.com/emilk/egui/pull/8373) by [@ans1ble](https://github.com/ans1ble)
+* Add `KeyboardShortcut::conflicts_with_text_editing` [#8536](https://github.com/emilk/egui/pull/8536) by [@emilk](https://github.com/emilk)
+* Add `MouseWheelSource` and `InputState::scroll_source()` [#8665](https://github.com/emilk/egui/pull/8665) by [@emilk](https://github.com/emilk)
+* Add option ```scroll_zooms``` for mouse wheel to zoom instead of scroll inside a ```Scene``` container [#7891](https://github.com/emilk/egui/pull/7891) by [@Tristan117](https://github.com/Tristan117)
+* Add double-click-and-drag and triple-click-and-drag text selection [#8370](https://github.com/emilk/egui/pull/8370) by [@mudbungie](https://github.com/mudbungie)
+* Support AccessKit `SetValue` and `ReplaceSelectedText` in `TextEdit` [#8701](https://github.com/emilk/egui/pull/8701) by [@Elitelord](https://github.com/Elitelord)
+* Improve the fallback syntax highlighter in `egui_extras` [#8708](https://github.com/emilk/egui/pull/8708) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Make `Context::add_glyph_rasterizer` idempotent [#8600](https://github.com/emilk/egui/pull/8600) by [@emilk](https://github.com/emilk)
+* Apply `set_fonts`/`add_font` right away when no font is loaded yet, or no text has been laid out this pass [#8602](https://github.com/emilk/egui/pull/8602), [#8609](https://github.com/emilk/egui/pull/8609) by [@emilk](https://github.com/emilk)
+* Name a `Ui`, `Area`, `Popup` or `Tooltip` in the accessibility tree [#8607](https://github.com/emilk/egui/pull/8607) by [@emilk](https://github.com/emilk)
+* Fail kittest tests when an input widget has no accessible name (read-only text fields are exempt) [#8589](https://github.com/emilk/egui/pull/8589), [#8611](https://github.com/emilk/egui/pull/8611) by [@emilk](https://github.com/emilk)
+* Clarify what `Id` to pass in `accessibility_parent` [#8582](https://github.com/emilk/egui/pull/8582) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Bump accesskit{,_consumer,_winit} to latest versions [#8496](https://github.com/emilk/egui/pull/8496) by [@alice](https://github.com/alice)
+* Rename `Ui::id` to `Ui::scope_id` and clarify its docstring [#8542](https://github.com/emilk/egui/pull/8542) by [@emilk](https://github.com/emilk)
+* Use `Ui::unique_id` for `WidgetRect::parent_id` [#8543](https://github.com/emilk/egui/pull/8543) by [@emilk](https://github.com/emilk)
+* Build `ComboBox` from atoms, and take `impl IntoAtoms` [#8618](https://github.com/emilk/egui/pull/8618) by [@emilk](https://github.com/emilk)
+* Round the corners of the color picker [#8439](https://github.com/emilk/egui/pull/8439) by [@emilk](https://github.com/emilk)
+* Deprecate `global_theme_preference_switch` in favor of `global_theme_preference_buttons` [#8505](https://github.com/emilk/egui/pull/8505) by [@emilk](https://github.com/emilk)
+* Feat: add more documentation on `Image::texture_options` [#8357](https://github.com/emilk/egui/pull/8357) by [@Its-Just-Nans](https://github.com/Its-Just-Nans)
+* Support the X11/Wayland PRIMARY selection [#8428](https://github.com/emilk/egui/pull/8428) by [@hallyhaa](https://github.com/hallyhaa)
+* Make `DroppedFile::web_file` (and its `web-sys` dependency) opt-in [#8669](https://github.com/emilk/egui/pull/8669) by [@DouglasDwyer](https://github.com/DouglasDwyer)
+* Keep `egui::Context` `Send + Sync` with wasm threads [#8638](https://github.com/emilk/egui/pull/8638) by [@teolines](https://github.com/teolines)
+* Enable `clippy::std_instead_of_alloc` in core egui crates [#8702](https://github.com/emilk/egui/pull/8702) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove the `Font` borrow-bag; put its methods on `FontsImpl` [#8504](https://github.com/emilk/egui/pull/8504) by [@emilk](https://github.com/emilk)
+* Remove the `AsId` trait [#8584](https://github.com/emilk/egui/pull/8584) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Fix changing widget IDs and false-positive ID change warnings across passes [#8316](https://github.com/emilk/egui/pull/8316) by [@vlansco](https://github.com/vlansco)
+* Warn again when automatic widget IDs shift between passes [#8670](https://github.com/emilk/egui/pull/8670) by [@emilk](https://github.com/emilk)
+* Ensure nested `AtomLayout`s have unique ids [#8556](https://github.com/emilk/egui/pull/8556) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Remove unfocusable widgets from the widget cache [#8653](https://github.com/emilk/egui/pull/8653) by [@ori-sky](https://github.com/ori-sky)
+* Fix AccessKit `ScrollIntoView` for a `Ui` with `UiBuilder::sense` [#8646](https://github.com/emilk/egui/pull/8646) by [@GavinPizza](https://github.com/GavinPizza)
+* Fix popups immediately closing on mouse button release [#7624](https://github.com/emilk/egui/pull/7624) by [@vladbat00](https://github.com/vladbat00)
+* Show menu without a click if another menu is open [#7802](https://github.com/emilk/egui/pull/7802) by [@mkeeter](https://github.com/mkeeter)
+* Respect the menu style config in sub menus [#8572](https://github.com/emilk/egui/pull/8572) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Paint `SubMenuButton` arrow as a triangle instead of a glyph [#8525](https://github.com/emilk/egui/pull/8525) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Show tooltips of container responses when hovering their children [#7909](https://github.com/emilk/egui/pull/7909) by [@optozorax](https://github.com/optozorax)
+* Enable mouse wheel scrolling while dragging inside a `ScrollArea` [#7919](https://github.com/emilk/egui/pull/7919) by [@rustbasic](https://github.com/rustbasic)
+* Fix #8495: Match scrollbar interaction rect to drawn bar rect (remove dead zone) [#8635](https://github.com/emilk/egui/pull/8635) by [@dajiaohuang](https://github.com/dajiaohuang)
+* Fix scroll modifiers getting stuck when `TouchPhase::End` never arrives [#8636](https://github.com/emilk/egui/pull/8636) by [@SulimanAbdulrazzaq](https://github.com/SulimanAbdulrazzaq)
+* Fix NaN panic in `Scene` with zero `scene_rect` and unbounded zoom [#8622](https://github.com/emilk/egui/pull/8622) by [@emilk](https://github.com/emilk)
+* Fix: Panel/Scene clip rect should respect parent [#8562](https://github.com/emilk/egui/pull/8562) by [@DouglasDwyer](https://github.com/DouglasDwyer)
+* Fix : an issue where double-clicks were judged as triple-clicks [#7915](https://github.com/emilk/egui/pull/7915) by [@rustbasic](https://github.com/rustbasic)
+* Fix `TextEdit` layout shift with custom margin; unclipped `TextEdit` grows to fit text [#8628](https://github.com/emilk/egui/pull/8628) by [@emilk](https://github.com/emilk)
+* Fix: TextFormat::valign not applied correctly with custom line_height [#8030](https://github.com/emilk/egui/pull/8030) by [@rustbasic](https://github.com/rustbasic)
+* Don't start a CJK row with full-width closing punctuation [#8658](https://github.com/emilk/egui/pull/8658) by [@Zaneris](https://github.com/Zaneris)
+* Fix `DragValue` reporting changes while typing with `update_while_editing(false)` [#8627](https://github.com/emilk/egui/pull/8627) by [@SulimanAbdulrazzaq](https://github.com/SulimanAbdulrazzaq)
+* Fix color picker RGB drift when editing alpha [#8483](https://github.com/emilk/egui/pull/8483) by [@ishuowang](https://github.com/ishuowang)
+* Preserve drop-zone frame styling when idle [#8633](https://github.com/emilk/egui/pull/8633) by [@pederbe](https://github.com/pederbe)
+* Keep a `Window`'s position after a restart [#8637](https://github.com/emilk/egui/pull/8637) by [@teolines](https://github.com/teolines)
+* Fix burst of extra repaints before request_repaint_after deadlines [#8595](https://github.com/emilk/egui/pull/8595) by [@xmakro](https://github.com/xmakro)
+* Preserve safe area insets when appending input [#8484](https://github.com/emilk/egui/pull/8484) by [@ishuowang](https://github.com/ishuowang)
+
+### 🚀 Performance
+* Avoid cross-viewport GalleyCache eviction [#8528](https://github.com/emilk/egui/pull/8528) by [@rustbasic](https://github.com/rustbasic)
+
+## 0.36.2 - 2026-09-08
+### ⭐ Added
+* Add `TextEdit::event_filter` [#8530](https://github.com/emilk/egui/pull/8530) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Fallback `window_title_frame` to `window_frame` when unspecified [#8400](https://github.com/emilk/egui/pull/8400) by [@rustbasic](https://github.com/rustbasic)
+* Don't revert external changes to a focused `DragValue` [#8403](https://github.com/emilk/egui/pull/8403) by [@teddytennant](https://github.com/teddytennant)
+
+### 🐛 Fixed
+* Match image file extensions case-insensitively [#8430](https://github.com/emilk/egui/pull/8430) by [@emilk](https://github.com/emilk)
+* Fix rendering of thin, angled rectangles [#8482](https://github.com/emilk/egui/pull/8482) by [@emilk](https://github.com/emilk)
+* Fix zero-duration value animations returning the previous value [#8469](https://github.com/emilk/egui/pull/8469) by [@cuishuang](https://github.com/cuishuang)
+* Fix panic in hit-test when a widget rect contains a NaN [#8479](https://github.com/emilk/egui/pull/8479) by [@emilk](https://github.com/emilk)
+* Properly respect `min_size` in `TextEdit` [#8420](https://github.com/emilk/egui/pull/8420) by [@lucasmerlin](https://github.com/lucasmerlin)
+
+
+## 0.36.1 - 2026-08-07
+* Fix `Sense::drag` detecting drags when clicking widget above it [#8396](https://github.com/emilk/egui/pull/8396) by [@lucasmerlin](https://github.com/lucasmerlin)
+
+
+## 0.36.0 - 2026-08-05
+
+### Highlights ✨
+
+This release drastically improves the mobile keyboard experience (when using eframe web). It also adds drag-to-open
+panels, window chrome theme sync and a lot of small bug fixes and improvements!
+
+#### Improved mobile keyboard support
+
+Autocomplete, autocorrect and IMEs now work correctly on iOS and android (on eframe web)!
+
+https://github.com/user-attachments/assets/b0aa1084-0755-4e47-a0b3-0ce6890aca85
+
+- via [#8045](https://github.com/emilk/egui/pull/8045) by [@umajho](https://github.com/umajho) (and [@rustbasic](https://github.com/rustbasic) who helped a lot with testing)
+
+#### Drag to reopen panels
+
+You can now reopen closed panels by dragging the handle:
+
+https://github.com/user-attachments/assets/e02895c4-248e-4e22-9694-bdfcd9839bfd
+
+#### Window decoration theme is now synced with app theme
+
+Previously, when switching themes, the window chrome (OS titlebar) stayed in the OS theme. Now, it syncs with the app theme:
+
+https://github.com/user-attachments/assets/6b393057-fdfc-431b-b997-744bc183a8ac
+
+
+### ⭐ Added
+* Add `BoxedWidget`: dynamically dispatched widgets [#8378](https://github.com/emilk/egui/pull/8378) by [@emilk](https://github.com/emilk)
+* Add `WidgetText::size` [#8377](https://github.com/emilk/egui/pull/8377) by [@emilk](https://github.com/emilk)
+* Add `LayoutJob::clear` [#8376](https://github.com/emilk/egui/pull/8376) by [@emilk](https://github.com/emilk)
+* Sync window theme with egui theme [#8299](https://github.com/emilk/egui/pull/8299) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `egui::Window::title_frame` [#8353](https://github.com/emilk/egui/pull/8353) by [@Its-Just-Nans](https://github.com/Its-Just-Nans)
+* Add `extra_text_line_spacing` to control vertical spacing between text lines [#8040](https://github.com/emilk/egui/pull/8040) by [@rustbasic](https://github.com/rustbasic)
+* Add drag-to-open for collapsible panels [#8363](https://github.com/emilk/egui/pull/8363) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Rerun `sizing_pass` when reopening popup [#8315](https://github.com/emilk/egui/pull/8315) by [@yay](https://github.com/yay)
+* Update MSRV from 1.92 to 1.95 [#8348](https://github.com/emilk/egui/pull/8348) by [@emilk](https://github.com/emilk)
+* Treat a press that leaves a widget as a drag [#8365](https://github.com/emilk/egui/pull/8365) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove `Modifiers` from `RawInput` and make it a `egui::Event` [#8336](https://github.com/emilk/egui/pull/8336) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Remove `clip_rect_margin` [#8366](https://github.com/emilk/egui/pull/8366) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Improve backtrace trimming for cranelift [#8294](https://github.com/emilk/egui/pull/8294) by [@emilk](https://github.com/emilk)
+* Prevent accidentally dropping `TexturesDelta` [#8356](https://github.com/emilk/egui/pull/8356) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Make non-interactive tooltips not interactable [#8362](https://github.com/emilk/egui/pull/8362) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Panels: Take separator line width into account [#8367](https://github.com/emilk/egui/pull/8367) by [@emilk](https://github.com/emilk)
+* Fix TextEdit hint text not following horizontal_align/vertical_align [#8332](https://github.com/emilk/egui/pull/8332) by [@thedavidweng](https://github.com/thedavidweng)
+* Fix ScrollArea failure by handling horizontal and vertical scrolling separately in the missing place [#8275](https://github.com/emilk/egui/pull/8275) by [@rustbasic](https://github.com/rustbasic)
+* Fix window with a `Grid` being widenable but not shrinkable again [#8386](https://github.com/emilk/egui/pull/8386) by [@emilk](https://github.com/emilk)
+
+
+## 0.35.0 - 2026-06-25 - Inspection, egui_mcp, classes and improved IME
+
+### Highlights
+- New egui_mcp crate based on eguis new inspection protocol
+- Set classes on your `Ui`s to modify widget behavior based on surrounding context
+- Improved IME
+
+### Egui inspection and egui_mcp
+This release includes a new inspection protocol for egui. It allows reading the accesskit tree of a running app, as well
+as sending events to control it. It's implemented via a new `InspectionPlugin` in the `egui_inspection` crate.
+Eframe includes a new `inspection` feature. When enabled, you can enable inspection by launching the app with
+`EGUI_INSPECTION=1`. This will cause the app to listen on port 5719.
+
+The first inspection protocol consumer is [egui_mcp](https://github.com/rerun-io/kittest_inspector/tree/main/crates/egui_mcp).
+It's a [mcp](https://modelcontextprotocol.io/docs/getting-started/intro) server that allows your agent to see and use
+egui apps. It can be used to have the agent use the app, reproduce bugs and verify its changes.
+Install it via `cargo install --git https://github.com/rerun-io/kittest_inspector egui_mcp` and then add it to your
+agent via `claude mcp add egui egui-mcp`.
+
+There is also a plan of adding a general inspection gui using the same protocol, that can e.g. be used to step through
+kittest tests frame by frame.
+
+Here is claude using the mcp to try some of the egui demos (sped up by a lot, claude is slow):
+
+https://github.com/user-attachments/assets/c3dd0456-acfc-428c-8efe-f4a244c9e3ba
+
+* Add `egui_inspection` protocol and plugin [#8234](https://github.com/emilk/egui/pull/8234) by [@lucasmerlin](https://github.com/lucasmerlin)
+
+### Classes
+
+As part of [css like styling](https://github.com/emilk/egui/issues/3284), we've added classes to egui. You can already
+use them to e.g. modify widget behavior or styling based on surrounding context.
+Add classes to the container:
+```rs
+ui.scope_builder(UiBuilder::new().with_class("my_container"), |ui| {
+    ...
+});
+```
+
+In your widget, check if we're in `my_container`, to e.g. change sizes or colors:
+```rs
+  let in_container = ui.stack().iter().any(|s| s.classes.has("my_container"));
+```
+
+Today this only works for custom widgets and ui code, but the next step will be a styling system that allows you to modify built
+in widget styling based on these classes.
+
+* Add `Classes` to `UiBuilder` and some Widgets [#7843](https://github.com/emilk/egui/pull/7843) by [@AdrienZianne](https://github.com/AdrienZianne)
+
+### Better IME composition
+
+IME visuals received an overhaul, they are now indicated by an underline and properly show the cursor during composition:
+
+https://github.com/user-attachments/assets/487c7e7c-ef6d-4a86-8dbc-8c71871b4470
+
+* Implement proper visuals for IME composition [#8083](https://github.com/emilk/egui/pull/8083) by [@umajho](https://github.com/umajho)
+
+### ⭐ Added
+* Add `Classes` to `UiBuilder` and some Widgets [#7843](https://github.com/emilk/egui/pull/7843) by [@AdrienZianne](https://github.com/AdrienZianne)
+* Drag-to-close panels [#8182](https://github.com/emilk/egui/pull/8182) by [@emilk](https://github.com/emilk)
+* Add `AtomKind::Layout`, for nesting `AtomLayout` [#8219](https://github.com/emilk/egui/pull/8219) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `AtomLayout::direction` [#8221](https://github.com/emilk/egui/pull/8221) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Make the size of tabs and thin space configurable [#8070](https://github.com/emilk/egui/pull/8070) by [@emilk](https://github.com/emilk)
+* Add `subpixel_binning` to `TextOptions` and `FontTweak` [#8072](https://github.com/emilk/egui/pull/8072) by [@emilk](https://github.com/emilk)
+* Allow `Atoms` in `Ui::small_button` [#8159](https://github.com/emilk/egui/pull/8159) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Atom support for `egui::Window` Titlebar [#8154](https://github.com/emilk/egui/pull/8154) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Add `AsId` and `IdSalt`  [#8184](https://github.com/emilk/egui/pull/8184) by [@emilk](https://github.com/emilk)
+* Add Context::set_cursor_image for OS-level custom cursors [#8155](https://github.com/emilk/egui/pull/8155) by [@all3f0r1](https://github.com/all3f0r1)
+* Add `ViewportBuilder::with_monitor` + `ViewportCommand::SetMonitor` [#8140](https://github.com/emilk/egui/pull/8140) by [@Le-Syl21](https://github.com/Le-Syl21)
+* Add modifier keys to `egui::Key` [#8127](https://github.com/emilk/egui/pull/8127) by [@Le-Syl21](https://github.com/Le-Syl21)
+* Expose interactive rects from the last pass [#8211](https://github.com/emilk/egui/pull/8211) by [@psyche314](https://github.com/psyche314)
+* Add `AtomLayout::selectable` for opt-in text selection [#8224](https://github.com/emilk/egui/pull/8224) by [@akagifreeez](https://github.com/akagifreeez)
+* Add `LayoutJob::format_at_byte` [#8244](https://github.com/emilk/egui/pull/8244) by [@emilk](https://github.com/emilk)
+* Add `atoms()` helpers to get `Atoms` from widgets [#8128](https://github.com/emilk/egui/pull/8128) by [@Nashvill375](https://github.com/Nashvill375)
+
+### 🔧 Changed
+* Improve IME handling, add public method `owns_ime_events` on `Memory` [#7983](https://github.com/emilk/egui/pull/7983) by [@umajho](https://github.com/umajho)
+* Use `harfrust` for better kerning and ligatures [#8031](https://github.com/emilk/egui/pull/8031) by [@gcailly](https://github.com/gcailly)
+* Rework `Window` margins and set `clip_rect_margin` to zero [#7725](https://github.com/emilk/egui/pull/7725) by [@emilk](https://github.com/emilk)
+* Slide panels when animating them [#8175](https://github.com/emilk/egui/pull/8175) by [@emilk](https://github.com/emilk)
+* Slow down animation time from 0.1s to 0.2s [#8176](https://github.com/emilk/egui/pull/8176) by [@emilk](https://github.com/emilk)
+* Smoother CollapsingHeader animation [#8177](https://github.com/emilk/egui/pull/8177) by [@emilk](https://github.com/emilk)
+* Drag-to-scroll: now only on touch screens [#8181](https://github.com/emilk/egui/pull/8181) by [@emilk](https://github.com/emilk)
+* `Window`: move only by dragging title bar [#8183](https://github.com/emilk/egui/pull/8183) by [@emilk](https://github.com/emilk)
+* Rename `Panel` methods [#8192](https://github.com/emilk/egui/pull/8192) by [@emilk](https://github.com/emilk)
+* Panels: double-click resize edge to toggle [#8193](https://github.com/emilk/egui/pull/8193) by [@emilk](https://github.com/emilk)
+* Rename `AlphaFromCoverage` to `FontColorTransferFunction` [#8201](https://github.com/emilk/egui/pull/8201) by [@emilk](https://github.com/emilk)
+* Smoother collapsed-panel animation [#8202](https://github.com/emilk/egui/pull/8202) by [@emilk](https://github.com/emilk)
+* Improve `Debug`-formatting of `Id` in debug-builds [#8190](https://github.com/emilk/egui/pull/8190) by [@emilk](https://github.com/emilk)
+* Use strongly typed `CharIndex` and `ByteIndex` + bug fixes [#8245](https://github.com/emilk/egui/pull/8245) by [@emilk](https://github.com/emilk)
+* Allow downscaling image in `GetScreenshot` inspection request [#8248](https://github.com/emilk/egui/pull/8248) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Announce pressed state of selectable buttons to screen readers [#8130](https://github.com/emilk/egui/pull/8130) by [@antoinecellerier](https://github.com/antoinecellerier)
+* Pre-populate font variation axes in the `FontTweak` UI [#8258](https://github.com/emilk/egui/pull/8258) by [@emilk](https://github.com/emilk)
+* Make font hinting target configurable via `FontTweak` [#8262](https://github.com/emilk/egui/pull/8262) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove everything that was marked `#[deprecated]` [#8105](https://github.com/emilk/egui/pull/8105) by [@emilk](https://github.com/emilk)
+* Remove 64-bit atomics in main crate [#8037](https://github.com/emilk/egui/pull/8037) by [@kay-lambdadelta](https://github.com/kay-lambdadelta)
+* Remove `impl Into<f32>` arguments [#8194](https://github.com/emilk/egui/pull/8194) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Don't hide whitespaces in centered and right aligned text edits [#8102](https://github.com/emilk/egui/pull/8102) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Don't allow resizing past minimum content size [#8152](https://github.com/emilk/egui/pull/8152) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Fix resizing of `Grid` [#8170](https://github.com/emilk/egui/pull/8170) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Fix glyph caching on font variations [#8189](https://github.com/emilk/egui/pull/8189) by [@emilk](https://github.com/emilk)
+* `Panel`: never overflow available width, nor `max_width` [#8198](https://github.com/emilk/egui/pull/8198) by [@emilk](https://github.com/emilk)
+* Fixes color picker hue drift at low alpha values [#8208](https://github.com/emilk/egui/pull/8208) by [@aedm](https://github.com/aedm)
+* Fix: ScrollArea layout jitter with floating bars and zoom levels [#7944](https://github.com/emilk/egui/pull/7944) by [@rustbasic](https://github.com/rustbasic)
+* Fix #2142 - lost_focus not firing after a mid-frame focus transfer [#8210](https://github.com/emilk/egui/pull/8210) by [@ufoscout](https://github.com/ufoscout)
+* Fix label selection in deferred viewports [#8242](https://github.com/emilk/egui/pull/8242) by [@yay](https://github.com/yay)
+
+
 ## 0.34.3 - 2026-05-27
 * Fix `ScrollArea::scroll_to_*` calls when `stick_to_bottom` is Active [#8033](https://github.com/emilk/egui/pull/8033) by [@AmmarAbouZor](https://github.com/AmmarAbouZor)
 

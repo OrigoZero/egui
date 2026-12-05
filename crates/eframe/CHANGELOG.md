@@ -7,6 +7,104 @@ This file is updated upon each release.
 Changes since the last release can be found at <https://github.com/emilk/egui/compare/latest...HEAD> or by running the `scripts/generate_changelog.py` script.
 
 
+## 0.38.0 - 2026-12-01
+### ⭐ Added
+* Add `egui::EmbeddedView` for easier integration of OS widgets [#8854](https://github.com/emilk/egui/pull/8854) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Feature: Add eframe::try_get_value for fallible persistence loading [#8915](https://github.com/emilk/egui/pull/8915) by [@simzy39](https://github.com/simzy39)
+* Add `ViewportInfo::monitor_refresh_rate` [#8950](https://github.com/emilk/egui/pull/8950) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Derive `Copy` for more small plain-data types [#8869](https://github.com/emilk/egui/pull/8869) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* IOS: size the wgpu surface from outer_size, like the egui layout [#8840](https://github.com/emilk/egui/pull/8840) by [@Iito](https://github.com/Iito)
+* Fix eframe web not saving on tab close [#8859](https://github.com/emilk/egui/pull/8859) by [@emilk](https://github.com/emilk)
+* Fix panic when using immediate viewports [#8832](https://github.com/emilk/egui/pull/8832) by [@anefzaoui](https://github.com/anefzaoui)
+* Fix `ViewportCommand::Screenshot` never completing for immediate viewports (eframe, wgpu) [#8743](https://github.com/emilk/egui/pull/8743) by [@physwkim](https://github.com/physwkim)
+* Fix continuous repaint on Wayland while a textedit is focused [#8906](https://github.com/emilk/egui/pull/8906) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Prevent Ctrl+A selection from breaking canvas drag on web [#8891](https://github.com/emilk/egui/pull/8891) by [@PrethamMuthappa](https://github.com/PrethamMuthappa)
+* Fix stuttering touchpad flick-scrolling on Windows [#8938](https://github.com/emilk/egui/pull/8938) by [@StrongTheDev](https://github.com/StrongTheDev)
+* Fix `transparent` child viewports with `wgpu` [#8963](https://github.com/emilk/egui/pull/8963) by [@rustbasic](https://github.com/rustbasic)
+
+### 🚀 Performance
+* Egui-winit: Don't repaint when the window is moved [#8947](https://github.com/emilk/egui/pull/8947) by [@thainduy](https://github.com/thainduy)
+
+
+## 0.37.0 - 2026-10-15
+### ⭐ Added
+* Add `system_fonts` feature (on by default) for rendering any glyph and colored emoji using the fonts installed on the system. Enable it if you use `default-features = false` [#8512](https://github.com/emilk/egui/pull/8512) by [@emilk](https://github.com/emilk)
+* Add option to turn off the default clipboard keyboard shortcuts in egui-winit and eframe [#5615](https://github.com/emilk/egui/pull/5615) by [@YgorSouza](https://github.com/YgorSouza)
+* Add `Frame::set_traffic_lights_position` for macOS custom title bars [#8494](https://github.com/emilk/egui/pull/8494) by [@martenbjork-rerun](https://github.com/martenbjork-rerun)
+
+### 🔧 Changed
+* Fall back to a compatibility-profile OpenGL context [#8655](https://github.com/emilk/egui/pull/8655) by [@crmne](https://github.com/crmne)
+* Deliver raw mouse motion to the viewport under the pointer, even if unfocused [#8405](https://github.com/emilk/egui/pull/8405) by [@Le-Syl21](https://github.com/Le-Syl21)
+* Don't switch the GL context twice per frame on Windows with one viewport [#8461](https://github.com/emilk/egui/pull/8461) by [@Platon7788](https://github.com/Platon7788)
+* Support the X11/Wayland PRIMARY selection [#8428](https://github.com/emilk/egui/pull/8428) by [@hallyhaa](https://github.com/hallyhaa)
+* Make `DroppedFile::web_file` (and its `web-sys` dependency) opt-in [#8669](https://github.com/emilk/egui/pull/8669) by [@DouglasDwyer](https://github.com/DouglasDwyer)
+* Make clipboard feature optional [#8392](https://github.com/emilk/egui/pull/8392) by [@eaglesemanation](https://github.com/eaglesemanation)
+* Keep running on Wayland when frame callbacks stop [#8631](https://github.com/emilk/egui/pull/8631) by [@crmne](https://github.com/crmne)
+
+### 🐛 Fixed
+* Fix eframe web text agent being visible [#8550](https://github.com/emilk/egui/pull/8550) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Use `arboard` if `smithay` does not find text in the clipboard [#8624](https://github.com/emilk/egui/pull/8624) by [@grtlr](https://github.com/grtlr)
+* Use the activation token from the environment on window creation [#8406](https://github.com/emilk/egui/pull/8406) by [@Le-Syl21](https://github.com/Le-Syl21)
+* Fix: Refresh Windows title bar after theme changes [#8402](https://github.com/emilk/egui/pull/8402) by [@rustbasic](https://github.com/rustbasic)
+* Save window settings only from the root viewport [#8661](https://github.com/emilk/egui/pull/8661) by [@rustbasic](https://github.com/rustbasic)
+* Preserve transparent viewport windows on Windows [#8616](https://github.com/emilk/egui/pull/8616) by [@rustbasic](https://github.com/rustbasic)
+* Fix `Frame::set_wgpu_surface_config` being ignored [#8442](https://github.com/emilk/egui/pull/8442) by [@chicoferreira](https://github.com/chicoferreira)
+* Improve window restoration logic [#8687](https://github.com/emilk/egui/pull/8687) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Fix premultiplied alpha when copying images to the clipboard [#8715](https://github.com/emilk/egui/pull/8715) by [@emilk](https://github.com/emilk)
+
+
+## 0.36.2 - 2026-09-08
+* Don't busy-loop a CPU core while waiting for a redraw [#8398](https://github.com/emilk/egui/pull/8398) by [@42Pupusas](https://github.com/42Pupusas)
+* Hide drop shadow window decoration when in fullscreen mode [#8449](https://github.com/emilk/egui/pull/8449) by [@tarolling](https://github.com/tarolling)
+* Fix transparent child viewports on `Windows` with `glow` [#8423](https://github.com/emilk/egui/pull/8423) by [@rustbasic](https://github.com/rustbasic)
+* Apply ViewportBuilder::with_monitor on the glow backend [#8302](https://github.com/emilk/egui/pull/8302) by [@Le-Syl21](https://github.com/Le-Syl21)
+
+
+## 0.36.1 - 2026-08-07
+Nothing new
+
+
+## 0.36.0 - 2026-08-05
+### 🔧 Changed
+* Improve robustness of text input handling for `eframe/web` [#8045](https://github.com/emilk/egui/pull/8045) by [@umajho](https://github.com/umajho)
+* Eframe: make webbrowser dependency optional [#8372](https://github.com/emilk/egui/pull/8372) by [@wyvernbw](https://github.com/wyvernbw)
+* Store `web_sys::File` inside of `DroppedFile` [#8354](https://github.com/emilk/egui/pull/8354) by [@grtlr](https://github.com/grtlr)
+
+### 🐛 Fixed
+* Web: don't scroll host page when text agent or canvas grabs focus [#8296](https://github.com/emilk/egui/pull/8296) by [@emilk](https://github.com/emilk)
+* Fix missing modifier events on eframe web, handle physical keys [#8345](https://github.com/emilk/egui/pull/8345) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Web: Avoid panic from lost texture updates when loaded on a background tab [#8313](https://github.com/emilk/egui/pull/8313) by [@kevinmehall](https://github.com/kevinmehall)
+* Web: anchor the text agent to the canvas [#8297](https://github.com/emilk/egui/pull/8297) by [@emilk](https://github.com/emilk)
+* Never run an egui pass when nothing will be shown [#8387](https://github.com/emilk/egui/pull/8387) by [@emilk](https://github.com/emilk)
+
+
+## 0.35.0 - 2026-06-25
+### ⭐ Added
+* Add Context::set_cursor_image for OS-level custom cursors [#8155](https://github.com/emilk/egui/pull/8155) by [@all3f0r1](https://github.com/all3f0r1)
+* Feat: add `remove_string()` to storage trait [#8264](https://github.com/emilk/egui/pull/8264) by [@mikesk8r](https://github.com/mikesk8r)
+
+### 🔧 Changed
+* Delegate handling of IME interruptions to integrations to fix virtual keyboard flickering on web [#8078](https://github.com/emilk/egui/pull/8078) by [@umajho](https://github.com/umajho)
+* Wgpu: Allow configuring VSync and frame latency at runtime [#8114](https://github.com/emilk/egui/pull/8114) by [@emilk](https://github.com/emilk)
+* Group `glow` config in a `struct` [#8108](https://github.com/emilk/egui/pull/8108) by [@TapGhoul](https://github.com/TapGhoul)
+* Choose restored window monitor by overlap [#8191](https://github.com/emilk/egui/pull/8191) by [@YelovSK](https://github.com/YelovSK)
+* Configure wgpu to be low-latency by default [#8203](https://github.com/emilk/egui/pull/8203) by [@lucasmerlin](https://github.com/lucasmerlin)
+
+### 🔥 Removed
+* Remove everything that was marked `#[deprecated]` [#8105](https://github.com/emilk/egui/pull/8105) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Prevent entire page from scrolling out of view in Chrome (WASM) [#7888](https://github.com/emilk/egui/pull/7888) by [@rustbasic](https://github.com/rustbasic)
+* Fix crash when parent viewport is hidden [#8226](https://github.com/emilk/egui/pull/8226) by [@kpouer](https://github.com/kpouer)
+* Fix "drunk text" bug [#8250](https://github.com/emilk/egui/pull/8250) by [@emilk](https://github.com/emilk)
+* Call `logic` even while browser tab is in background [#8257](https://github.com/emilk/egui/pull/8257) by [@lucasmerlin](https://github.com/lucasmerlin)
+* Fix macOS wgpu live resize with low-latency surfaces [#8229](https://github.com/emilk/egui/pull/8229) by [@yay](https://github.com/yay)
+
+
 ## 0.34.3 - 2026-05-27
 * Default `app_id` to `app_name` on native [#8172](https://github.com/emilk/egui/pull/8172) by [@grtlr](https://github.com/grtlr)
 * Add winit window access to `eframe::Frame` and `CreationContext` [#8205](https://github.com/emilk/egui/pull/8205) by [@emilk](https://github.com/emilk)

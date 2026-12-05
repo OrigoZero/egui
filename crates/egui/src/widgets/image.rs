@@ -1,4 +1,5 @@
-use std::{borrow::Cow, slice::Iter, sync::Arc, time::Duration};
+use alloc::{borrow::Cow, sync::Arc};
+use core::{slice::Iter, time::Duration};
 
 use emath::{Align, Float as _, GuiRounding as _, NumExt as _, Rot2};
 use epaint::{
@@ -7,8 +8,8 @@ use epaint::{
 };
 
 use crate::{
-    Color32, Context, CornerRadius, Id, Mesh, Painter, Rect, Response, Sense, Shape, Spinner,
-    TextStyle, TextureOptions, Ui, Vec2, Widget, WidgetInfo, WidgetType,
+    Color32, Context, CornerRadius, Id, Mesh, Painter, Rect, Response, Role, Sense, Shape, Spinner,
+    TextStyle, TextureOptions, Ui, Vec2, Widget, WidgetInfo,
     load::{Bytes, SizeHint, SizedTexture, TextureLoadResult, TexturePoll},
     pos2,
 };
@@ -114,7 +115,11 @@ impl<'a> Image<'a> {
         })
     }
 
-    /// Texture options used when creating the texture.
+    /// Texture options used when loading the texture from a uri or bytes.
+    ///
+    /// This is ignored for [`ImageSource::Texture`], since that texture is already created.
+    /// In that case, set the options when creating the texture instead,
+    /// e.g. with [`Context::load_texture`](crate::Context::load_texture).
     #[inline]
     pub fn texture_options(mut self, texture_options: TextureOptions) -> Self {
         self.texture_options = texture_options;
@@ -256,18 +261,6 @@ impl<'a> Image<'a> {
         self
     }
 
-    /// Round the corners of the image.
-    ///
-    /// The default is no rounding ([`CornerRadius::ZERO`]).
-    ///
-    /// Due to limitations in the current implementation,
-    /// this will turn off any rotation of the image.
-    #[inline]
-    #[deprecated = "Renamed to `corner_radius`"]
-    pub fn rounding(self, corner_radius: impl Into<CornerRadius>) -> Self {
-        self.corner_radius(corner_radius)
-    }
-
     /// Show a spinner when the image is loading.
     ///
     /// By default this uses the value of [`crate::Visuals::image_loading_spinners`].
@@ -310,6 +303,15 @@ impl<'a> Image<'a> {
     pub fn size(&self) -> Option<Vec2> {
         match &self.source {
             ImageSource::Texture(texture) => Some(texture.size),
+            ImageSource::Uri(_) | ImageSource::Bytes { .. } => None,
+        }
+    }
+
+    /// The id of the texture, if this image is from [`ImageSource::Texture`].
+    #[inline]
+    pub(crate) fn texture_id(&self) -> Option<epaint::TextureId> {
+        match &self.source {
+            ImageSource::Texture(texture) => Some(texture.id),
             ImageSource::Uri(_) | ImageSource::Bytes { .. } => None,
         }
     }
@@ -411,11 +413,20 @@ impl Widget for Image<'_> {
     fn ui(self, ui: &mut Ui) -> Response {
         let tlr = self.load_for_size(ui.ctx(), ui.available_size());
         let image_source_size = tlr.as_ref().ok().and_then(|t| t.size());
-        let ui_size = self.calc_size(ui.available_size(), image_source_size);
+        let ui_size = if tlr.is_err() && !matches!(self.size.fit, ImageFit::Exact(_)) {
+            // Scaling the fallback size up to fit the available space would leave a big empty
+            // area around the error message, so take only the space the message needs.
+            let max_size = ui.available_size().min(self.size.max_size);
+            error_galley(ui, self.alt_text.as_deref(), max_size.x)
+                .size()
+                .min(max_size)
+        } else {
+            self.calc_size(ui.available_size(), image_source_size)
+        };
 
         let (rect, response) = ui.allocate_exact_size(ui_size, self.sense);
         response.widget_info(|| {
-            let mut info = WidgetInfo::new(WidgetType::Image);
+            let mut info = WidgetInfo::new(Role::Image);
             info.label = self.alt_text.clone();
             info
         });
@@ -619,8 +630,8 @@ pub enum ImageSource<'a> {
     },
 }
 
-impl std::fmt::Debug for ImageSource<'_> {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+impl core::fmt::Debug for ImageSource<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             ImageSource::Bytes { uri, .. } | ImageSource::Uri(uri) => uri.as_ref().fmt(f),
             ImageSource::Texture(st) => st.id.fmt(f),
@@ -687,25 +698,7 @@ pub fn paint_texture_load_result(
             }
         }
         Err(_) => {
-            let font_id = TextStyle::Body.resolve(ui.style());
-            let mut job = LayoutJob {
-                wrap: TextWrapping::truncate_at_width(rect.width()),
-                halign: Align::Center,
-                ..Default::default()
-            };
-            job.append(
-                "⚠",
-                0.0,
-                TextFormat::simple(font_id.clone(), ui.visuals().error_fg_color),
-            );
-            if let Some(alt_text) = alt_text {
-                job.append(
-                    alt_text,
-                    ui.spacing().item_spacing.x,
-                    TextFormat::simple(font_id, ui.visuals().text_color()),
-                );
-            }
-            let galley = ui.painter().layout_job(job);
+            let galley = error_galley(ui, alt_text, rect.width());
             ui.painter().galley(
                 rect.center() - Vec2::Y * galley.size().y * 0.5,
                 galley,
@@ -713,6 +706,30 @@ pub fn paint_texture_load_result(
             );
         }
     }
+}
+
+/// A warning sign followed by the `alt_text`, truncated to `max_width`, which shows in place of an image
+/// that failed to load.
+fn error_galley(ui: &Ui, alt_text: Option<&str>, max_width: f32) -> Arc<epaint::Galley> {
+    let font_id = TextStyle::Body.resolve(ui.style());
+    let mut job = LayoutJob {
+        wrap: TextWrapping::truncate_at_width(max_width),
+        halign: Align::Center,
+        ..Default::default()
+    };
+    job.append(
+        "⚠️",
+        0.0,
+        TextFormat::simple(font_id.clone(), ui.visuals().error_fg_color),
+    );
+    if let Some(alt_text) = alt_text {
+        job.append(
+            alt_text,
+            ui.spacing().item_spacing.x,
+            TextFormat::simple(font_id, ui.visuals().text_color()),
+        );
+    }
+    ui.painter().layout_job(job)
 }
 
 /// Attach tooltips like "Loading…" or "Failed loading: …".
@@ -804,7 +821,7 @@ impl<T: Into<SizedTexture>> From<T> for ImageSource<'static> {
     }
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Copy)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct ImageOptions {
     /// Select UV range. Default is (0,0) in top-left, (1,1) bottom right.
@@ -921,7 +938,7 @@ pub fn decode_animated_image_uri(uri: &str) -> Result<(&str, usize), String> {
 fn animated_image_frame_index(ctx: &Context, uri: &str) -> usize {
     let now = ctx.input(|input| Duration::from_secs_f64(input.time));
 
-    let durations: Option<FrameDurations> = ctx.data(|data| data.get_temp(Id::new(uri)));
+    let durations: Option<FrameDurations> = ctx.data(|data| data.get_temp(Id::unique(uri)));
 
     if let Some(durations) = durations {
         let frames: Duration = durations.all().sum();
@@ -945,7 +962,7 @@ fn animated_image_frame_index(ctx: &Context, uri: &str) -> usize {
 
 /// Checks if uri is a gif file
 fn is_gif_uri(uri: &str) -> bool {
-    uri.ends_with(".gif") || uri.contains(".gif#")
+    crate::load::has_extension(uri, "gif")
 }
 
 /// Checks if bytes are gifs
@@ -955,7 +972,7 @@ pub fn has_gif_magic_header(bytes: &[u8]) -> bool {
 
 /// Checks if uri is a webp file
 fn is_webp_uri(uri: &str) -> bool {
-    uri.ends_with(".webp") || uri.contains(".webp#")
+    crate::load::has_extension(uri, "webp")
 }
 
 /// Checks if bytes are webp
@@ -969,4 +986,31 @@ fn is_animated_image_uri(uri: &str) -> bool {
 
 fn are_animated_image_bytes(bytes: &[u8]) -> bool {
     has_gif_magic_header(bytes) || has_webp_header(bytes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_image_that_fails_to_load_takes_only_the_space_of_its_error_message() {
+        crate::__run_test_ui(|ui| {
+            let available_width = ui.available_width();
+            let response = ui.add(
+                Image::new("does-not-exist.png")
+                    .alt_text("alt text")
+                    .max_width(available_width),
+            );
+            let size = response.rect.size();
+            assert!(size.x < available_width / 2.0, "{size:?}");
+            assert!(
+                size.y < 2.0 * ui.text_style_height(&TextStyle::Body),
+                "{size:?}"
+            );
+
+            let exact_size = Vec2::splat(100.0);
+            let response = ui.add(Image::new("does-not-exist.png").fit_to_exact_size(exact_size));
+            assert_eq!(response.rect.size(), exact_size);
+        });
+    }
 }

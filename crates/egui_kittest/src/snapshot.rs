@@ -1,6 +1,6 @@
-use std::fmt::Display;
+use core::fmt::Display;
 use std::io::ErrorKind;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use image::ImageError;
 
@@ -11,18 +11,35 @@ pub type SnapshotResult = Result<(), SnapshotError>;
 #[non_exhaustive]
 #[derive(Clone, Debug)]
 pub struct SnapshotOptions {
-    /// The threshold for the image comparison.
+    /// How much a single pixel may differ before it is counted as failing:
+    /// the maximum weighted squared YIQ color distance between two corresponding pixels.
+    ///
+    /// This is a color tolerance, not an error budget for the image as a whole:
+    /// it is applied to each pixel pair on its own, and raising it makes every pixel
+    /// more forgiving. Use [`Self::max_failed_pixels`] to allow a number of pixels
+    /// to exceed it.
     ///
     /// Can be configured via kittest.toml. The fallback is `0.6` (which is enough for most egui
     /// tests to pass across different wgpu backends).
     pub threshold: f32,
 
-    /// The number of pixels that can differ before the snapshot is considered a failure.
+    /// The number of pixels that may fail the [`Self::threshold`] before the snapshot is
+    /// considered a failure.
     ///
-    /// Preferably, you should use `threshold` to control the sensitivity of the image comparison.
+    /// This is an absolute pixel count, not a fraction of the image, so the same value is
+    /// stricter for a large snapshot than for a small one.
+    ///
+    /// Preferably, you should use [`Self::threshold`] to control the sensitivity of the image
+    /// comparison.
     /// As a last resort, you can use this to allow a certain number of pixels to differ.
+    ///
+    /// Raise this only very carefully: a high value (more than ~10) is enough to hide a real
+    /// change, such as a moved separator, a shifted one-pixel border, or a small icon rendering
+    /// incorrectly. Prefer the smallest value that makes the test pass, and re-check it whenever
+    /// you update the snapshot.
+    ///
     /// Can be configured via kittest.toml. The fallback is `0` (meaning no pixels can differ).
-    pub failed_pixel_count_threshold: usize,
+    pub max_failed_pixels: usize,
 
     /// The path where the snapshots will be saved.
     ///
@@ -33,12 +50,12 @@ pub struct SnapshotOptions {
     pub output_path: PathBuf,
 }
 
-/// Helper struct to define the number of pixels that can differ before the snapshot is considered a failure.
+/// Helper struct to define a per-OS comparison tolerance.
 ///
-/// This is useful if you want to set different thresholds for different operating systems.
+/// This is useful if you want to set different tolerances for different operating systems.
 ///
 /// [`OsThreshold::default`] gets the default from the config file (`kittest.toml`).
-/// For `usize`, it's the `failed_pixel_count_threshold` value.
+/// For `usize`, it's the `max_failed_pixels` value.
 /// For `f32`, it's the `threshold` value.
 ///
 /// Example usage:
@@ -51,7 +68,7 @@ pub struct SnapshotOptions {
 ///      "os_threshold_example",
 ///      &SnapshotOptions::new()
 ///          .threshold(OsThreshold::new(0.0).windows(10.0))
-///          .failed_pixel_count_threshold(OsThreshold::new(0).windows(10).macos(53)
+///          .max_failed_pixels(OsThreshold::new(0).windows(10).macos(53)
 ///  ))
 /// ```
 #[derive(Debug, Clone, Copy)]
@@ -63,11 +80,11 @@ pub struct OsThreshold<T> {
 }
 
 impl Default for OsThreshold<usize> {
-    /// Returns the default `failed_pixel_count_threshold` as configured in `kittest.toml`
+    /// Returns the default `max_failed_pixels` as configured in `kittest.toml`
     ///
     /// The fallback is `0`.
     fn default() -> Self {
-        config().os_failed_pixel_count_threshold()
+        config().os_max_failed_pixels()
     }
 }
 
@@ -158,7 +175,7 @@ impl Default for SnapshotOptions {
         Self {
             threshold: config().threshold(),
             output_path: config().output_path(),
-            failed_pixel_count_threshold: config().failed_pixel_count_threshold(),
+            max_failed_pixels: config().max_failed_pixels(),
         }
     }
 }
@@ -169,12 +186,20 @@ impl SnapshotOptions {
         Default::default()
     }
 
-    /// Change the threshold for the image comparison.
+    /// Change how much a single pixel may differ before it is counted as failing:
+    /// the maximum weighted squared YIQ color distance between two corresponding pixels.
+    ///
+    /// This is a color tolerance, not an error budget for the image as a whole:
+    /// it is applied to each pixel pair on its own, and raising it makes every pixel
+    /// more forgiving. Use [`Self::max_failed_pixels`] to allow a number of pixels
+    /// to exceed it.
+    ///
     /// The default is `0.6` (which is enough for most egui tests to pass across different
     /// wgpu backends).
     #[inline]
-    pub fn threshold(mut self, threshold: impl Into<f32>) -> Self {
-        self.threshold = threshold.into();
+    pub fn threshold(mut self, threshold: impl Into<OsThreshold<f32>>) -> Self {
+        let threshold = threshold.into().threshold();
+        self.threshold = threshold;
         self
     }
 
@@ -186,18 +211,33 @@ impl SnapshotOptions {
         self
     }
 
-    /// Change the number of pixels that can differ before the snapshot is considered a failure.
+    /// Change the number of pixels that may fail the [`Self::threshold`] before the snapshot is
+    /// considered a failure.
+    ///
+    /// This is an absolute pixel count, not a fraction of the image, so the same value is
+    /// stricter for a large snapshot than for a small one.
     ///
     /// Preferably, you should use [`Self::threshold`] to control the sensitivity of the image comparison.
     /// As a last resort, you can use this to allow a certain number of pixels to differ.
+    ///
+    /// Raise this only very carefully: a high value (more than ~10) is enough to hide a real
+    /// change, such as a moved separator, a shifted one-pixel border, or a small icon rendering
+    /// incorrectly. Prefer the smallest value that makes the test pass, and re-check it whenever
+    /// you update the snapshot.
+    #[inline]
+    pub fn max_failed_pixels(mut self, max_failed_pixels: impl Into<OsThreshold<usize>>) -> Self {
+        self.max_failed_pixels = max_failed_pixels.into().threshold();
+        self
+    }
+
+    /// Renamed to [`Self::max_failed_pixels`].
+    #[deprecated(since = "0.36.0", note = "Renamed to max_failed_pixels")]
     #[inline]
     pub fn failed_pixel_count_threshold(
-        mut self,
-        failed_pixel_count_threshold: impl Into<OsThreshold<usize>>,
+        self,
+        max_failed_pixels: impl Into<OsThreshold<usize>>,
     ) -> Self {
-        let failed_pixel_count_threshold = failed_pixel_count_threshold.into().threshold();
-        self.failed_pixel_count_threshold = failed_pixel_count_threshold;
-        self
+        self.max_failed_pixels(max_failed_pixels)
     }
 }
 
@@ -213,6 +253,14 @@ pub enum SnapshotError {
 
         /// Path where the diff image was saved
         diff_path: PathBuf,
+
+        /// How many pixels would have failed at other per-pixel thresholds.
+        ///
+        /// Measured at [`THRESHOLD_SWEEP`], lowest threshold first.
+        /// Use this to pick a [`SnapshotOptions::threshold`] and a
+        /// [`SnapshotOptions::max_failed_pixels`] from measurements,
+        /// instead of by trial and error.
+        failing_pixels_by_threshold: Vec<(f32, i32)>,
     },
 
     /// Error opening the existing snapshot (it probably doesn't exist, check the
@@ -251,26 +299,45 @@ pub enum SnapshotError {
         /// The error that occurred
         err: String,
     },
+
+    /// Painted rows that are almost vertically centered.
+    PaintedVerticalAlignment {
+        /// Name of the snapshot.
+        name: String,
+
+        /// Alignment diagnostics in paint order within each clip rect.
+        issues: Vec<String>,
+    },
 }
 
 const HOW_TO_UPDATE_SCREENSHOTS: &str =
     "Run `UPDATE_SNAPSHOTS=1 cargo test --all-features` to update the snapshots.";
 
 impl Display for SnapshotError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             Self::Diff {
                 name,
                 diff,
                 diff_path,
+                failing_pixels_by_threshold,
             } => {
                 let diff_path =
                     std::path::absolute(diff_path).unwrap_or_else(|_| diff_path.clone());
                 write!(
                     f,
-                    "'{name}' Image did not match snapshot. Diff: {diff}, {}. {HOW_TO_UPDATE_SCREENSHOTS}",
+                    "'{name}' Image did not match snapshot. Diff: {diff}, {}.",
                     diff_path.display()
-                )
+                )?;
+                if !failing_pixels_by_threshold.is_empty() {
+                    let sweep = failing_pixels_by_threshold
+                        .iter()
+                        .map(|(threshold, count)| format!("{threshold:.1}: {count}"))
+                        .collect::<Vec<_>>()
+                        .join(", ");
+                    write!(f, "\n  Failing pixels by threshold: {sweep}")?;
+                }
+                write!(f, "\n  {HOW_TO_UPDATE_SCREENSHOTS}")
             }
             Self::OpenSnapshot { path, err } => {
                 let path = std::path::absolute(path).unwrap_or_else(|_| path.clone());
@@ -316,6 +383,13 @@ impl Display for SnapshotError {
             }
             Self::RenderError { err } => {
                 write!(f, "Error rendering image: {err}")
+            }
+            Self::PaintedVerticalAlignment { name, issues } => {
+                write!(
+                    f,
+                    "'{name}' has painted rows that are ALMOST vertically centered, but not quite:\n{}",
+                    issues.join("\n")
+                )
             }
         }
     }
@@ -379,6 +453,37 @@ pub fn try_image_snapshot_options(
     try_image_snapshot_options_impl(new, name.into(), options)
 }
 
+/// The per-pixel thresholds that a failing snapshot is measured against,
+/// to help you pick a [`SnapshotOptions::threshold`].
+///
+/// Same unit as [`SnapshotOptions::threshold`].
+pub const THRESHOLD_SWEEP: &[f32] = &[0.0, 0.1, 0.2, 0.4, 0.6, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0];
+
+/// How many pixels differ by more than each of [`THRESHOLD_SWEEP`]?
+///
+/// Only called for failing snapshots, so the extra comparisons don't slow down passing tests.
+fn failing_pixels_by_threshold(
+    previous: &image::RgbaImage,
+    new: &image::RgbaImage,
+) -> Vec<(f32, i32)> {
+    THRESHOLD_SWEEP
+        .iter()
+        .map(|&threshold| {
+            let num_wrong_pixels = dify::diff::get_results(
+                previous.clone(),
+                new.clone(),
+                threshold,
+                true,
+                None,
+                &None,
+                &None,
+            )
+            .map_or(0, |(num_wrong_pixels, _diff_image)| num_wrong_pixels);
+            (threshold, num_wrong_pixels)
+        })
+        .collect()
+}
+
 fn try_image_snapshot_options_impl(
     new: &image::RgbaImage,
     name: String,
@@ -391,7 +496,7 @@ fn try_image_snapshot_options_impl(
     let SnapshotOptions {
         threshold,
         output_path,
-        failed_pixel_count_threshold,
+        max_failed_pixels,
     } = options;
 
     let parent_path = if let Some(parent) = PathBuf::from(&name).parent() {
@@ -446,31 +551,31 @@ fn try_image_snapshot_options_impl(
         Ok(image) => image.to_rgba8(),
         Err(err) => {
             // No previous snapshot - probably a new test.
-            if mode.is_update() {
-                return update_snapshot();
+            return if mode.is_update() {
+                update_snapshot()
             } else {
                 write_new_png()?;
 
-                return Err(SnapshotError::OpenSnapshot {
+                Err(SnapshotError::OpenSnapshot {
                     path: snapshot_path.clone(),
                     err,
-                });
-            }
+                })
+            };
         }
     };
 
     if previous.dimensions() != new.dimensions() {
-        if mode.is_update() {
-            return update_snapshot();
+        return if mode.is_update() {
+            update_snapshot()
         } else {
             write_new_png()?;
 
-            return Err(SnapshotError::SizeMismatch {
+            Err(SnapshotError::SizeMismatch {
                 name,
                 expected: previous.dimensions(),
                 actual: new.dimensions(),
-            });
-        }
+            })
+        };
     }
 
     // Compare existing image to the new one:
@@ -480,14 +585,21 @@ fn try_image_snapshot_options_impl(
         *threshold
     };
 
-    let result =
-        dify::diff::get_results(previous, new.clone(), threshold, true, None, &None, &None);
+    let result = dify::diff::get_results(
+        previous.clone(),
+        new.clone(),
+        threshold,
+        true,
+        None,
+        &None,
+        &None,
+    );
 
     let Some((num_wrong_pixels, diff_image)) = result else {
         return Ok(()); // Difference below threshold
     };
 
-    let below_threshold = num_wrong_pixels as i64 <= *failed_pixel_count_threshold as i64;
+    let below_threshold = num_wrong_pixels as i64 <= *max_failed_pixels as i64;
 
     if !below_threshold {
         diff_image
@@ -509,6 +621,7 @@ fn try_image_snapshot_options_impl(
                     name,
                     diff: num_wrong_pixels,
                     diff_path,
+                    failing_pixels_by_threshold: failing_pixels_by_threshold(&previous, new),
                 })
             }
         }
@@ -563,7 +676,7 @@ pub fn image_snapshot_options(
     options: &SnapshotOptions,
 ) {
     match try_image_snapshot_options(current, name, options) {
-        Ok(_) => {}
+        Ok(()) => {}
         Err(err) => {
             panic!("{err}");
         }
@@ -582,7 +695,7 @@ pub fn image_snapshot_options(
 #[track_caller]
 pub fn image_snapshot(current: &image::RgbaImage, name: impl Into<String>) {
     match try_image_snapshot(current, name) {
-        Ok(_) => {}
+        Ok(()) => {}
         Err(err) => {
             panic!("{err}");
         }
@@ -616,16 +729,16 @@ impl<State> Harness<'_, State> {
     ///
     /// # Errors
     /// Returns a [`SnapshotError`] if the image does not match the snapshot, if there was an
-    /// error reading or writing the snapshot, if the rendering fails or if no default renderer is available.
+    /// error reading or writing the snapshot, if the rendering fails, if no default renderer is
+    /// available, or if the painted vertical alignment check finds an issue.
     pub fn try_snapshot_options(
         &mut self,
         name: impl Into<String>,
         options: &SnapshotOptions,
     ) -> SnapshotResult {
-        let image = self
-            .render()
-            .map_err(|err| SnapshotError::RenderError { err })?;
-        try_image_snapshot_options(&image, name.into(), options)
+        let name = name.into();
+        let image = self.render_snapshot(&name, Some(&options.output_path))?;
+        try_image_snapshot_options(&image, name, options)
     }
 
     /// Render an image using the setup [`crate::TestRenderer`] and compare it to the snapshot.
@@ -638,12 +751,64 @@ impl<State> Harness<'_, State> {
     ///
     /// # Errors
     /// Returns a [`SnapshotError`] if the image does not match the snapshot, if there was an
-    /// error reading or writing the snapshot, if the rendering fails or if no default renderer is available.
+    /// error reading or writing the snapshot, if the rendering fails, if no default renderer is
+    /// available, or if the painted vertical alignment check finds an issue.
     pub fn try_snapshot(&mut self, name: impl Into<String>) -> SnapshotResult {
-        let image = self
-            .render()
-            .map_err(|err| SnapshotError::RenderError { err })?;
-        try_image_snapshot_options(&image, name.into(), &self.default_snapshot_options)
+        if self.check_accessibility {
+            self.check_accessibility();
+        }
+        let name = name.into();
+        let image = self.render_snapshot(&name, None)?;
+        try_image_snapshot_options(&image, name, &self.default_snapshot_options)
+    }
+
+    /// Validate the frame and save a crop of each alignment issue.
+    fn render_snapshot(
+        &mut self,
+        name: &str,
+        output_path: Option<&Path>,
+    ) -> Result<image::RgbaImage, SnapshotError> {
+        if self.check_painted_vertical_alignment {
+            let issues = crate::alignment::alignment_issues(self.output());
+            if !issues.is_empty() {
+                let pixels_per_point = self.output().pixels_per_point;
+                let rendered = self.render();
+                let output_path = output_path.unwrap_or(&self.default_snapshot_options.output_path);
+                let mut diagnostics = Vec::with_capacity(issues.len());
+                for (index, issue) in issues.into_iter().enumerate() {
+                    let mut diagnostic = issue.to_string();
+                    if let Ok(image) = &rendered {
+                        let number = index + 1;
+                        let path = output_path.join(format!("{name}.alignment-{number}.new.png"));
+                        let path = std::path::absolute(&path).unwrap_or(path);
+                        let message = match write_alignment_crop(
+                            image,
+                            issue.bounds,
+                            pixels_per_point,
+                            &path,
+                        ) {
+                            Ok(()) => format!("  Crop: {}", path.display()),
+                            Err(err) => {
+                                format!("  Could not save crop: {err} at {}", path.display())
+                            }
+                        };
+                        diagnostic.push('\n');
+                        diagnostic.push_str(&message);
+                    }
+                    diagnostics.push(diagnostic);
+                }
+                if let Err(err) = rendered {
+                    diagnostics.push(format!("Could not render alignment crops: {err}"));
+                }
+
+                return Err(SnapshotError::PaintedVerticalAlignment {
+                    name: name.to_owned(),
+                    issues: diagnostics,
+                });
+            }
+        }
+        self.render()
+            .map_err(|err| SnapshotError::RenderError { err })
     }
 
     /// Render an image using the setup [`crate::TestRenderer`] and compare it to the snapshot
@@ -668,8 +833,7 @@ impl<State> Harness<'_, State> {
     ///
     /// The harness will panic when dropped if there were any snapshot errors.
     ///
-    /// Errors happen if the image does not match the snapshot, if there was an error reading or writing the
-    /// snapshot, if the rendering fails or if no default renderer is available.
+    /// See [`Self::try_snapshot_options`] for the errors that can be reported.
     #[track_caller]
     pub fn snapshot_options(&mut self, name: impl Into<String>, options: &SnapshotOptions) {
         let result = self.try_snapshot_options(name, options);
@@ -685,8 +849,7 @@ impl<State> Harness<'_, State> {
     /// If the new image didn't match the snapshot, a diff image will be saved under `tests/snapshots/{name}.diff.png`.
     ///
     /// # Panics
-    /// Panics if the image does not match the snapshot, if there was an error reading or writing the
-    /// snapshot, if the rendering fails or if no default renderer is available.
+    /// When the harness is dropped, it panics if [`Self::try_snapshot`] returned an error.
     #[track_caller]
     pub fn snapshot(&mut self, name: impl Into<String>) {
         let result = self.try_snapshot(name);
@@ -743,8 +906,33 @@ impl<State> Harness<'_, State> {
     /// This removes the snapshot results from the harness. Useful if you e.g. want to merge it
     /// with the results from another harness (using [`SnapshotResults::add`]).
     pub fn take_snapshot_results(&mut self) -> SnapshotResults {
-        std::mem::take(&mut self.snapshot_results)
+        core::mem::take(&mut self.snapshot_results)
     }
+}
+
+/// Write the flagged row, with context around it, from the image of the failing frame.
+fn write_alignment_crop(
+    image: &image::RgbaImage,
+    bounds: egui::Rect,
+    pixels_per_point: f32,
+    path: &Path,
+) -> Result<(), String> {
+    let bounds = bounds.expand(16.0);
+    let x = ((bounds.left() * pixels_per_point).floor() as u32).min(image.width());
+    let y = ((bounds.top() * pixels_per_point).floor() as u32).min(image.height());
+    let right = ((bounds.right() * pixels_per_point).ceil() as u32).min(image.width());
+    let bottom = ((bounds.bottom() * pixels_per_point).ceil() as u32).min(image.height());
+    if right <= x || bottom <= y {
+        return Err("The row falls outside the rendered image".to_owned());
+    }
+
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|err| err.to_string())?;
+    }
+    image::imageops::crop_imm(image, x, y, right - x, bottom - y)
+        .to_image()
+        .save(path)
+        .map_err(|err| err.to_string())
 }
 
 /// Utility to collect snapshot errors and display them at the end of the test.
@@ -775,7 +963,7 @@ impl<State> Harness<'_, State> {
 pub struct SnapshotResults {
     errors: Vec<SnapshotError>,
     handled: bool,
-    location: std::panic::Location<'static>,
+    location: core::panic::Location<'static>,
 }
 
 impl Default for SnapshotResults {
@@ -784,13 +972,13 @@ impl Default for SnapshotResults {
         Self {
             errors: Vec::new(),
             handled: true, // If no snapshots were added, we should consider this handled.
-            location: *std::panic::Location::caller(),
+            location: *core::panic::Location::caller(),
         }
     }
 }
 
 impl Display for SnapshotResults {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         if self.errors.is_empty() {
             write!(f, "All snapshots passed")
         } else {
@@ -842,7 +1030,7 @@ impl SnapshotResults {
     /// Consume this and return the list of errors.
     pub fn into_inner(mut self) -> Vec<SnapshotError> {
         self.handled = true;
-        std::mem::take(&mut self.errors)
+        core::mem::take(&mut self.errors)
     }
 
     /// Panics if there are any errors, displaying each.
@@ -871,7 +1059,7 @@ impl Drop for SnapshotResults {
         }
 
         thread_local! {
-            static UNHANDLED_SNAPSHOT_RESULTS_COUNTER: std::cell::RefCell<usize> = const { std::cell::RefCell::new(0) };
+            static UNHANDLED_SNAPSHOT_RESULTS_COUNTER: core::cell::RefCell<usize> = const { core::cell::RefCell::new(0) };
         }
 
         if !self.handled {
@@ -884,14 +1072,14 @@ impl Drop for SnapshotResults {
             #[expect(clippy::manual_assert)]
             if count >= 2 {
                 panic!(
-                    r#"
+                    "
 Multiple SnapshotResults were dropped without being handled.
 
 In order to allow consistent snapshot updates, all snapshot results within a test should be merged in a single SnapshotResults instance.
 Usually this is handled internally in a harness. If you have multiple harnesses, you can merge the results using `Harness::take_snapshot_results` and `SnapshotResults::extend`.
 
 The SnapshotResult was constructed at {}
-                    "#,
+                    ",
                     self.location
                 );
             }

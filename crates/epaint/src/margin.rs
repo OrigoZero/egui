@@ -1,4 +1,4 @@
-use emath::{Rect, Vec2, vec2};
+use emath::{Rect, Vec2, Vec2b, vec2};
 
 /// A value for all four sides of a rectangle,
 /// often used to express padding or spacing.
@@ -10,7 +10,7 @@ use emath::{Rect, Vec2, vec2};
 ///
 /// All values are stored as [`i8`] to keep the size of [`Margin`] small.
 /// If you want floats, use [`crate::MarginF32`] instead.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct Margin {
     pub left: i8,
@@ -76,7 +76,7 @@ impl Margin {
 
     /// Total margins on both sides
     #[inline]
-    pub fn sum(self) -> Vec2 {
+    pub const fn sum(self) -> Vec2 {
         vec2(self.leftf() + self.rightf(), self.topf() + self.bottomf())
     }
 
@@ -88,6 +88,20 @@ impl Margin {
     #[inline]
     pub const fn right_bottom(self) -> Vec2 {
         vec2(self.rightf(), self.bottomf())
+    }
+
+    /// Keep the margins on the axes where `gate` is `true`, and zero them on the others.
+    ///
+    /// `gate.x` is for [`Self::left`] and [`Self::right`],
+    /// and `gate.y` is for [`Self::top`] and [`Self::bottom`].
+    #[inline]
+    pub const fn gate_xy(self, gate: Vec2b) -> Self {
+        Self {
+            left: if gate.x { self.left } else { 0 },
+            right: if gate.x { self.right } else { 0 },
+            top: if gate.y { self.top } else { 0 },
+            bottom: if gate.y { self.bottom } else { 0 },
+        }
     }
 
     /// Are the margin on every side the same?
@@ -102,6 +116,14 @@ impl From<i8> for Margin {
     #[inline]
     fn from(v: i8) -> Self {
         Self::same(v)
+    }
+}
+
+impl From<[i8; 2]> for Margin {
+    /// `[x, y]`: see [`Margin::symmetric`].
+    #[inline]
+    fn from([x, y]: [i8; 2]) -> Self {
+        Self::symmetric(x, y)
     }
 }
 
@@ -120,7 +142,7 @@ impl From<Vec2> for Margin {
 }
 
 /// `Margin + Margin`
-impl std::ops::Add for Margin {
+impl core::ops::Add for Margin {
     type Output = Self;
 
     #[inline]
@@ -135,7 +157,7 @@ impl std::ops::Add for Margin {
 }
 
 /// `Margin + i8`
-impl std::ops::Add<i8> for Margin {
+impl core::ops::Add<i8> for Margin {
     type Output = Self;
 
     #[inline]
@@ -150,7 +172,7 @@ impl std::ops::Add<i8> for Margin {
 }
 
 /// `Margin += i8`
-impl std::ops::AddAssign<i8> for Margin {
+impl core::ops::AddAssign<i8> for Margin {
     #[inline]
     fn add_assign(&mut self, v: i8) {
         *self = *self + v;
@@ -158,7 +180,7 @@ impl std::ops::AddAssign<i8> for Margin {
 }
 
 /// `Margin * f32`
-impl std::ops::Mul<f32> for Margin {
+impl core::ops::Mul<f32> for Margin {
     type Output = Self;
 
     #[inline]
@@ -173,7 +195,7 @@ impl std::ops::Mul<f32> for Margin {
 }
 
 /// `Margin *= f32`
-impl std::ops::MulAssign<f32> for Margin {
+impl core::ops::MulAssign<f32> for Margin {
     #[inline]
     fn mul_assign(&mut self, v: f32) {
         *self = *self * v;
@@ -181,7 +203,7 @@ impl std::ops::MulAssign<f32> for Margin {
 }
 
 /// `Margin / f32`
-impl std::ops::Div<f32> for Margin {
+impl core::ops::Div<f32> for Margin {
     type Output = Self;
 
     #[inline]
@@ -192,7 +214,7 @@ impl std::ops::Div<f32> for Margin {
 }
 
 /// `Margin /= f32`
-impl std::ops::DivAssign<f32> for Margin {
+impl core::ops::DivAssign<f32> for Margin {
     #[inline]
     fn div_assign(&mut self, v: f32) {
         *self = *self / v;
@@ -200,7 +222,7 @@ impl std::ops::DivAssign<f32> for Margin {
 }
 
 /// `Margin - Margin`
-impl std::ops::Sub for Margin {
+impl core::ops::Sub for Margin {
     type Output = Self;
 
     #[inline]
@@ -215,7 +237,7 @@ impl std::ops::Sub for Margin {
 }
 
 /// `Margin - i8`
-impl std::ops::Sub<i8> for Margin {
+impl core::ops::Sub<i8> for Margin {
     type Output = Self;
 
     #[inline]
@@ -230,7 +252,7 @@ impl std::ops::Sub<i8> for Margin {
 }
 
 /// `Margin -= i8`
-impl std::ops::SubAssign<i8> for Margin {
+impl core::ops::SubAssign<i8> for Margin {
     #[inline]
     fn sub_assign(&mut self, v: i8) {
         *self = *self - v;
@@ -238,7 +260,7 @@ impl std::ops::SubAssign<i8> for Margin {
 }
 
 /// `Rect + Margin`
-impl std::ops::Add<Margin> for Rect {
+impl core::ops::Add<Margin> for Rect {
     type Output = Self;
 
     #[inline]
@@ -251,7 +273,7 @@ impl std::ops::Add<Margin> for Rect {
 }
 
 /// `Rect += Margin`
-impl std::ops::AddAssign<Margin> for Rect {
+impl core::ops::AddAssign<Margin> for Rect {
     #[inline]
     fn add_assign(&mut self, margin: Margin) {
         *self = *self + margin;
@@ -259,7 +281,7 @@ impl std::ops::AddAssign<Margin> for Rect {
 }
 
 /// `Rect - Margin`
-impl std::ops::Sub<Margin> for Rect {
+impl core::ops::Sub<Margin> for Rect {
     type Output = Self;
 
     #[inline]
@@ -272,7 +294,7 @@ impl std::ops::Sub<Margin> for Rect {
 }
 
 /// `Rect -= Margin`
-impl std::ops::SubAssign<Margin> for Rect {
+impl core::ops::SubAssign<Margin> for Rect {
     #[inline]
     fn sub_assign(&mut self, margin: Margin) {
         *self = *self - margin;

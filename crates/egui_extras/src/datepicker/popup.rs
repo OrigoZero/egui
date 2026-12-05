@@ -32,7 +32,7 @@ pub(crate) struct DatePickerPopup<'a> {
     pub calendar: bool,
     pub calendar_week: bool,
     pub highlight_weekends: bool,
-    pub start_end_years: Option<std::ops::RangeInclusive<i16>>,
+    pub start_end_years: Option<core::ops::RangeInclusive<i16>>,
     pub reverse_years: bool,
     pub year_scroll_to: Option<i16>,
     pub translations: &'a DatePickerTranslations,
@@ -43,7 +43,7 @@ impl DatePickerPopup<'_> {
     pub fn draw(&mut self, ui: &mut Ui) -> bool {
         let words = self.translations;
         let id = ui.make_persistent_id("date_picker");
-        let today = jiff::Zoned::now().date();
+        let today = jiff::ZonedDateTime::now().date();
         let mut popup_state = ui
             .data_mut(|data| data.get_persisted::<DatePickerPopupState>(id))
             .unwrap_or_default();

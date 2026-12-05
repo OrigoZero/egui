@@ -8,7 +8,7 @@ use self::{hit_test::WidgetHits, id::IdSet, input_state::PointerEvent, memory::I
 /// based on:
 /// * Widget rects from precious frame
 /// * Mouse/touch input
-/// * Current [`InteractionState`].
+/// * Current `InteractionState`.
 #[derive(Clone, Default)]
 pub struct InteractionSnapshot {
     /// The widget that got clicked this frame.
@@ -207,12 +207,31 @@ pub(crate) fn interact(
                 // This widget is sensitive to both clicks and drags.
                 // When the mouse first is pressed, it could be either,
                 // so we postpone the decision until we know.
+                //
+                // …unless the pointer has left the widget: a click has to be
+                // released on the widget, so once the pointer is outside there is
+                // nothing left to wait for.
+                //
+                // Deciding here means a thin drag handle (narrower than
+                // `max_click_dist`) doesn't spend the decision window as neither
+                // hovered nor dragged, which would make its highlight blink out.
+                // The hit-test picks up widgets within `interact_radius`, so
+                // `hits.click` can name such a handle even when the pointer is a
+                // few points outside it.
+                //
+                // A widget on top might "steal" the click hit, but then the pointer is still inside
+                // us, and pressing that button must not start a drag. So we check both.
+                let pointer_is_inside = hits.contains_pointer.iter().any(|w| w.id == widget.id);
+                let could_still_be_clicked =
+                    pointer_is_inside || hits.click.is_some_and(|hit| hit.id == widget.id);
+                //
                 // A finger held past a long touch drags it once it moves
                 // farther from where it was held than a click may move.
-                input.pointer.is_decidedly_dragging()
-                    && interaction
-                        .long_touch_pos
-                        .is_none_or(|held_at| input.pointer.is_farther_than_a_click_from(held_at))
+                let moved_on_from_a_hold = interaction
+                    .long_touch_pos
+                    .is_none_or(|held_at| input.pointer.is_farther_than_a_click_from(held_at));
+                (input.pointer.is_decidedly_dragging() || !could_still_be_clicked)
+                    && moved_on_from_a_hold
             } else {
                 // This widget is just sensitive to drags, so we can mark it as dragged right away:
                 widget.sense.senses_drag()
@@ -249,20 +268,14 @@ pub(crate) fn interact(
     //     );
     // }
 
-    let contains_pointer: IdSet = hits
-        .contains_pointer
-        .iter()
-        .chain(&hits.click)
-        .chain(&hits.drag)
-        .map(|w| w.id)
-        .collect();
+    let contains_pointer: IdSet =
+        itertools::chain!(&hits.contains_pointer, &hits.click, &hits.drag)
+            .map(|w| w.id)
+            .collect();
 
     let hovered = if clicked.is_some() || dragged.is_some() || long_touched.is_some() {
         // If currently clicking or dragging, only that and nothing else is hovered.
-        clicked
-            .iter()
-            .chain(&dragged)
-            .chain(&long_touched)
+        itertools::chain!(&clicked, &dragged, &long_touched)
             .copied()
             .collect()
     } else {
@@ -285,7 +298,9 @@ pub(crate) fn interact(
         let drag_order = hits.drag.and_then(|w| order(w.id)).unwrap_or(0);
         let top_interactive_order = click_order.max(drag_order);
 
-        let mut hovered: IdSet = hits.click.iter().chain(&hits.drag).map(|w| w.id).collect();
+        let mut hovered: IdSet = core::iter::chain(&hits.click, &hits.drag)
+            .map(|w| w.id)
+            .collect();
 
         for w in &hits.contains_pointer {
             let is_interactive = w.sense.senses_click() || w.sense.senses_drag();
@@ -371,15 +386,15 @@ mod tests {
                 events,
                 ..Default::default()
             };
-            let _ = ctx.run_ui(input, |ui| {
-                let response = ui.interact(rect, Id::new("widget"), sense);
+            ctx.run_ui(input, |ui| {
+                let response = ui.interact(rect, Id::unique("widget"), sense);
                 reading.long_touched += usize::from(response.long_touched());
                 reading.secondary_clicked += usize::from(response.secondary_clicked());
                 reading.drag_started += usize::from(response.drag_started());
                 if response.dragged() {
                     reading.dragged_by += response.drag_delta();
                 }
-            });
+            }).drop_without_applying_deltas();
         };
         pass(Vec::new(), time, &mut reading);
         time += 0.1;

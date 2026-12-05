@@ -5,6 +5,87 @@ This file is updated upon each release.
 Changes since the last release can be found at <https://github.com/emilk/egui/compare/latest...HEAD> or by running the `scripts/generate_changelog.py` script.
 
 
+## 0.38.0 - 2026-12-01
+### ⭐ Added
+* Add `LayoutSection::wrap_indent` for hanging indents [#8939](https://github.com/emilk/egui/pull/8939) by [@emilk](https://github.com/emilk)
+* Add `CodeVisuals::stroke` and `TextFormat::background_stroke` [#8940](https://github.com/emilk/egui/pull/8940) by [@emilk](https://github.com/emilk)
+* Add `LayoutSection::new` [#8956](https://github.com/emilk/egui/pull/8956) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Make the internals of `ColorImage` private [#8714](https://github.com/emilk/egui/pull/8714) by [@emilk](https://github.com/emilk)
+* Derive `Copy` for more small plain-data types [#8869](https://github.com/emilk/egui/pull/8869) by [@emilk](https://github.com/emilk)
+* Export types that were reachable but could not be named [#8870](https://github.com/emilk/egui/pull/8870) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Don't break lines at narrow no-break space (U+202F) or figure space (U+2007) [#8845](https://github.com/emilk/egui/pull/8845) by [@emilk](https://github.com/emilk)
+* Fix rendering with `vello_cpu` `multithreading` feature [#8641](https://github.com/emilk/egui/pull/8641) by [@Quackdoc](https://github.com/Quackdoc)
+* Fix missing fullwidth forms and CJK punctuation from system fonts [#8849](https://github.com/emilk/egui/pull/8849) by [@TakahiroNago](https://github.com/TakahiroNago)
+* Fix CJK glyphs sitting too high and getting clipped [#8804](https://github.com/emilk/egui/pull/8804) by [@lixk](https://github.com/lixk)
+* Fix text background, underline and strikethrough leaving the row when `TextFormat::line_height` is set [#8941](https://github.com/emilk/egui/pull/8941) by [@iamseeley](https://github.com/iamseeley)
+* Fix slow glyph rasterization when `vello_cpu` `multithreading` is enabled [#8935](https://github.com/emilk/egui/pull/8935) by [@caarlosdcc](https://github.com/caarlosdcc)
+* Don't indent a wrapped row twice when the first row broke normally [#8986](https://github.com/emilk/egui/pull/8986) by [@atishay-kasliwal](https://github.com/atishay-kasliwal)
+
+### 🚀 Performance
+* Speed up glyph rasterizer [#8789](https://github.com/emilk/egui/pull/8789) by [@qarmin](https://github.com/qarmin)
+
+
+## 0.37.0 - 2026-10-15
+### ⭐ Added
+* Add `epaint::RoundedRect` primitive [#8440](https://github.com/emilk/egui/pull/8440) by [@emilk](https://github.com/emilk)
+* Add `FaceStore`: one place that parses and stores font faces [#8502](https://github.com/emilk/egui/pull/8502) by [@emilk](https://github.com/emilk)
+* Add `BandShape` [#8476](https://github.com/emilk/egui/pull/8476) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Split `fonts.rs` and `font.rs` into one file per type [#8500](https://github.com/emilk/egui/pull/8500) by [@emilk](https://github.com/emilk)
+* Move glyph bitmap caches out of `FontFace` into a new `GlyphAtlas` [#8501](https://github.com/emilk/egui/pull/8501) by [@emilk](https://github.com/emilk)
+* Replace `CachedFamily` with `Family`, which owns the fallback walk [#8503](https://github.com/emilk/egui/pull/8503) by [@emilk](https://github.com/emilk)
+* Draw tofu for families without fonts, and add `MissingGlyphPolicy` (panics by default in `egui_kittest`) [#8601](https://github.com/emilk/egui/pull/8601) by [@emilk](https://github.com/emilk)
+* Apply font changes right away while no text has been laid out this pass [#8609](https://github.com/emilk/egui/pull/8609) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove the `Font` borrow-bag; put its methods on `FontsImpl` [#8504](https://github.com/emilk/egui/pull/8504) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Fix: TextFormat::valign not applied correctly with custom line_height [#8030](https://github.com/emilk/egui/pull/8030) by [@rustbasic](https://github.com/rustbasic)
+* Fix missing Chinese characters from system fonts on Windows [#8688](https://github.com/emilk/egui/pull/8688) by [@lucasmerlin](https://github.com/lucasmerlin)
+
+### 🚀 Performance
+* Optimize CubicBezierShape::find_cross_t [#8413](https://github.com/emilk/egui/pull/8413) by [@oscargus](https://github.com/oscargus)
+
+
+## 0.36.2 - 2026-09-08
+* Fix rendering of thin, angled rectangles [#8482](https://github.com/emilk/egui/pull/8482) by [@emilk](https://github.com/emilk)
+* Simplify and optimize `Color32::from_rgba_unmultiplied` [#8427](https://github.com/emilk/egui/pull/8427) by [@Keith-Cancel](https://github.com/Keith-Cancel)
+
+
+## 0.36.1 - 2026-08-07
+Nothing new
+
+
+## 0.36.0 - 2026-08-05
+* Add `LayoutJob::clear` [#8376](https://github.com/emilk/egui/pull/8376) by [@emilk](https://github.com/emilk)
+* Add `extra_text_line_spacing` to control vertical spacing between text lines [#8040](https://github.com/emilk/egui/pull/8040) by [@rustbasic](https://github.com/rustbasic)
+
+
+## 0.35.0 - 2026-06-25
+### ⭐ Added
+* Make the size of tabs and thin space configurable [#8070](https://github.com/emilk/egui/pull/8070) by [@emilk](https://github.com/emilk)
+* Add `subpixel_binning` to `TextOptions` and `FontTweak` [#8072](https://github.com/emilk/egui/pull/8072) by [@emilk](https://github.com/emilk)
+* Add `LayoutJob::format_at_byte` [#8244](https://github.com/emilk/egui/pull/8244) by [@emilk](https://github.com/emilk)
+
+### 🔧 Changed
+* Use `harfrust` for better kerning and ligatures [#8031](https://github.com/emilk/egui/pull/8031) by [@gcailly](https://github.com/gcailly)
+* Rename `AlphaFromCoverage` to `FontColorTransferFunction` [#8201](https://github.com/emilk/egui/pull/8201) by [@emilk](https://github.com/emilk)
+* Use strongly typed `CharIndex` and `ByteIndex` + bug fixes [#8245](https://github.com/emilk/egui/pull/8245) by [@emilk](https://github.com/emilk)
+* Make font hinting target configurable via `FontTweak` [#8262](https://github.com/emilk/egui/pull/8262) by [@emilk](https://github.com/emilk)
+
+### 🔥 Removed
+* Remove `impl Into<f32>` arguments [#8194](https://github.com/emilk/egui/pull/8194) by [@emilk](https://github.com/emilk)
+
+### 🐛 Fixed
+* Fix glyph caching on font variations [#8189](https://github.com/emilk/egui/pull/8189) by [@emilk](https://github.com/emilk)
+
+
 ## 0.34.3 - 2026-05-27
 Nothing new
 
