@@ -1292,9 +1292,11 @@ impl Areas {
         self.areas.get_mut(&id)
     }
 
-    /// Can the user interact with this layer or it's widgets, or do clicks go straight through it?
+    /// Can the user interact with the widgets of this layer, or do clicks go straight through
+    /// them? See [`area::AreaState::widgets_interactable`].
     pub(crate) fn is_interactable(&self, layer_id: LayerId) -> bool {
-        self.get(layer_id.id).is_none_or(|area| area.interactable)
+        self.get(layer_id.id)
+            .is_none_or(|area| area.interactable || area.widgets_interactable)
     }
 
     /// All layers back-to-front, top is last.

@@ -34,6 +34,11 @@ pub struct AreaState {
     /// If false, clicks goes straight through to what is behind us. Useful for tooltips etc.
     pub interactable: bool,
 
+    /// Whether the widgets the area holds take clicks while [`Self::interactable`] is false:
+    /// then only the area's own background lets clicks through to what is behind it.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub widgets_interactable: bool,
+
     /// At what time was this area first shown?
     ///
     /// Used to fade in the area.
@@ -48,6 +53,7 @@ impl Default for AreaState {
             pivot: Align2::LEFT_TOP,
             size: None,
             interactable: true,
+            widgets_interactable: false,
             last_became_visible_at: None,
         }
     }
@@ -110,6 +116,7 @@ pub struct Area {
     sense: Option<Sense>,
     movable: bool,
     interactable: bool,
+    widgets_interactable: bool,
     enabled: bool,
     constrain: bool,
     constrain_rect: Option<Rect>,
@@ -140,6 +147,7 @@ impl Area {
             sense: None,
             movable: true,
             interactable: true,
+            widgets_interactable: false,
             constrain: true,
             constrain_rect: None,
             enabled: true,
@@ -256,6 +264,16 @@ impl Area {
     pub fn interactable(mut self, interactable: bool) -> Self {
         self.interactable = interactable;
         self.movable &= interactable;
+        self
+    }
+
+    /// With [`Self::interactable`] false, the widgets the area holds still take clicks when this
+    /// is true: only the area's own background lets clicks through to what is behind it.
+    ///
+    /// Default: `false`.
+    #[inline]
+    pub fn widgets_interactable(mut self, widgets_interactable: bool) -> Self {
+        self.widgets_interactable = widgets_interactable;
         self
     }
 
@@ -463,6 +481,7 @@ impl Area {
             movable,
             order,
             interactable,
+            widgets_interactable,
             enabled,
             default_pos,
             default_size,
@@ -501,6 +520,7 @@ impl Area {
             pivot,
             size: None,
             interactable,
+            widgets_interactable,
             last_became_visible_at: None,
         });
         if force_sizing_pass {
@@ -541,6 +561,7 @@ impl Area {
         // We should never be interactable during a sizing pass, since then we are shown at a different
         // size which might interfere with hover state of the hovered widget causing popup feedback loops.
         state.interactable = interactable && !sizing_pass;
+        state.widgets_interactable = widgets_interactable && !sizing_pass;
 
         // TODO(emilk): if last frame was sizing pass, it should be considered invisible for smoother fade-in
         let visible_last_frame = ctx.memory(|mem| mem.areas().visible_last_frame(&layer_id));

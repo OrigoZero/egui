@@ -526,7 +526,7 @@ impl ContextImpl {
         viewport.this_pass.begin_pass();
 
         {
-            // Areas that are not interactable are click-through: skip them in the hit-test.
+            // Areas whose widgets are not interactable are click-through: skip them in the hit-test.
             let mut layers: Vec<LayerId> = viewport
                 .prev_pass
                 .widgets
@@ -566,6 +566,7 @@ impl ContextImpl {
                 pivot: Align2::LEFT_TOP,
                 size: Some(content_rect.size()),
                 interactable: true,
+                widgets_interactable: false,
                 last_became_visible_at: None,
             },
         );
@@ -5603,5 +5604,48 @@ mod test {
         let content_rect = content_rect_after_pass(&ctx, crate::vec2(123.0, 45.0));
 
         assert_eq!(content_rect.size(), crate::vec2(800.0, 600.0));
+    }
+
+    /// An area that is not interactable lets clicks through to what is behind it, its widgets
+    /// with it, unless its widgets are interactable: then the widgets take the pointer over
+    /// their own rects, and the rest of the area's box is still behind-the-area's.
+    #[test]
+    fn an_area_with_interactable_widgets_lets_only_its_background_through() {
+        use crate::{Area, Event, Id, LayerId, Pos2, RawInput, Rect, Sense, pos2, vec2};
+        for widgets_interactable in [false, true] {
+            let ctx = Context::default();
+            let area_id = Id::unique(("click-through", widgets_interactable));
+            let button = Rect::from_min_size(pos2(110.0, 110.0), vec2(40.0, 20.0));
+            let mut hovered = false;
+            for pass in 0..4 {
+                let input = RawInput {
+                    screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(400.0, 300.0))),
+                    events: vec![Event::PointerMoved(button.center())],
+                    ..Default::default()
+                };
+                ctx.run_ui(input, |ui| {
+                    Area::new(area_id)
+                        .fixed_pos(pos2(100.0, 100.0))
+                        .interactable(false)
+                        .widgets_interactable(widgets_interactable)
+                        .show(ui.ctx(), |ui| {
+                            ui.set_min_size(vec2(200.0, 100.0));
+                            hovered = ui.interact(button, Id::unique("button"), Sense::click()).hovered();
+                        });
+                })
+                .drop_without_applying_deltas();
+                if pass == 3 {
+                    assert_eq!(
+                        hovered, widgets_interactable,
+                        "widgets_interactable {widgets_interactable}: the button reads hovered"
+                    );
+                    assert_eq!(
+                        ctx.layer_id_at(pos2(250.0, 180.0)),
+                        Some(LayerId::background()),
+                        "widgets_interactable {widgets_interactable}: the area's background lets the pointer through"
+                    );
+                }
+            }
+        }
     }
 }
