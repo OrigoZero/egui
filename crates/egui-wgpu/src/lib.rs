@@ -478,6 +478,7 @@ pub fn adapter_info_summary(info: &wgpu::AdapterInfo) -> String {
         subgroup_min_size,
         subgroup_max_size,
         transient_saves_memory,
+        mesh_shader_hints,
         limit_bucket,
     } = &info;
 
@@ -532,6 +533,14 @@ pub fn adapter_info_summary(info: &wgpu::AdapterInfo) -> String {
         ", transient_saves_memory: {transient_saves_memory:?}"
     )
     .ok();
+    if let Some(hints) = mesh_shader_hints {
+        write!(
+            summary,
+            ", mesh_shader_workgroups: task {} mesh {}",
+            hints.preferred_task_workgroup_invocations, hints.preferred_mesh_workgroup_invocations
+        )
+        .ok();
+    }
     write!(summary, ", limit_bucket: {limit_bucket:?}").ok();
 
     summary

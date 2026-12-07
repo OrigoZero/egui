@@ -223,6 +223,7 @@ fn integration_ui(ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
                 subgroup_min_size,
                 subgroup_max_size,
                 transient_saves_memory,
+                mesh_shader_hints,
                 limit_bucket,
             } = &info;
 
@@ -278,6 +279,10 @@ fn integration_ui(ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
                 }
                 ui.label("Transient saves memory:");
                 ui.label(format!("{transient_saves_memory:?}"));
+                ui.end_row();
+
+                ui.label("Mesh shader hints:");
+                ui.label(format!("{mesh_shader_hints:?}"));
                 ui.end_row();
 
                 ui.label("Limit bucket:");
