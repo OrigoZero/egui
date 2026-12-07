@@ -330,8 +330,8 @@ significant_drop_tightening = "allow" # Too many false positives
 # wgpu 30 with the fork's changes on top (its branch `zero`), the
 # wgpu egui-wgpu builds on.
 [patch.crates-io]
-wgpu = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
-wgpu-core = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
-wgpu-hal = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
-wgpu-types = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
-naga = { git = "https://github.com/OrigoZero/wgpu", rev = "d53c2d2a2bd0c6d10c03bd746cde29a7721893c9" }
+wgpu = { git = "https://github.com/OrigoZero/wgpu", rev = "512ee21d7aa423090685c345b3f46fbd63fe574c" }
+wgpu-core = { git = "https://github.com/OrigoZero/wgpu", rev = "512ee21d7aa423090685c345b3f46fbd63fe574c" }
+wgpu-hal = { git = "https://github.com/OrigoZero/wgpu", rev = "512ee21d7aa423090685c345b3f46fbd63fe574c" }
+wgpu-types = { git = "https://github.com/OrigoZero/wgpu", rev = "512ee21d7aa423090685c345b3f46fbd63fe574c" }
+naga = { git = "https://github.com/OrigoZero/wgpu", rev = "512ee21d7aa423090685c345b3f46fbd63fe574c" }
