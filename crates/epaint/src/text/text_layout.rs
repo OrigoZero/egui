@@ -1986,6 +1986,48 @@ mod tests {
         }
     }
 
+    /// A full-width amount keeps the currency sign before it and the unit sign after it on its
+    /// row, at every width.
+    #[test]
+    fn rows_keep_amount_signs_with_their_amount() {
+        let no_start = "℃％";
+        let no_end = "￥＄";
+        // Each signed digit is two boxes, so a row that ran out of room inside one would end with
+        // its currency sign or start with its unit sign.
+        let text = "￥１２０と＄３５と２０℃と５０％と￥８";
+        for glyphs in 2..20 {
+            let rows = tofu_rows(text, glyphs);
+            assert_eq!(
+                rows.concat(),
+                text,
+                "the rows hold the whole text at {glyphs} glyphs wide"
+            );
+            for (i, row) in rows.iter().enumerate() {
+                let first = row.chars().next().unwrap();
+                let last = row.chars().last().unwrap();
+                assert!(
+                    i == 0 || !no_start.contains(first),
+                    "row {i} {row:?} starts with {first:?} at {glyphs} glyphs wide: {rows:?}"
+                );
+                assert!(
+                    i + 1 == rows.len() || !no_end.contains(last),
+                    "row {i} {row:?} ends with {last:?} at {glyphs} glyphs wide: {rows:?}"
+                );
+            }
+        }
+    }
+
+    /// A kana keeps its voiced sound mark: the halfwidth marks, which a font shapes as glyphs of
+    /// their own after the kana, and the combining marks.
+    #[test]
+    fn a_voiced_sound_mark_stays_with_its_kana() {
+        assert!(!kinsoku_allows_break('ｶ', 'ﾞ'));
+        assert!(!kinsoku_allows_break('ﾊ', 'ﾟ'));
+        assert!(!kinsoku_allows_break('か', '\u{3099}'));
+        assert!(!kinsoku_allows_break('ハ', '\u{309A}'));
+        assert!(kinsoku_allows_break('ﾞ', 'ｶ'));
+    }
+
     /// Glyphs from a fallback face must sit on the baseline of the primary face.
     ///
     /// The y position used to come from the ascent of whichever face the glyph was found
