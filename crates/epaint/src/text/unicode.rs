@@ -91,24 +91,27 @@ pub(super) fn is_cjk_punctuation(c: char) -> bool {
 }
 
 /// Characters that may not start a line: closing brackets and quotes,
-/// clause and sentence punctuation, iteration marks, the prolonged sound mark
-/// and the small kana (kinsoku shori).
+/// clause and sentence punctuation, iteration marks, the prolonged sound mark,
+/// the small kana, the voiced sound marks (`゛゜`, halfwidth `ﾞﾟ` and the
+/// combining U+3099 and U+309A) and the signs that follow an amount
+/// (`％℃°¢`) (kinsoku shori).
 ///
 /// See: <https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages#Characters_not_permitted_on_the_start_of_a_line>
 /// and the JIS X 4051 line-start prohibitions.
 #[inline]
 pub(super) fn is_line_start_prohibited(c: char) -> bool {
-    ")]}｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜～?!‼⁇⁈⁉・、:;,。.！％），．：；？］”’…｡｣､･ｰｧｨｩｪｫｬｭｮｯ゛゜ゝゞ"
+    ")]}｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜～?!‼⁇⁈⁉・、:;,。.！％），．：；？］”’…｡｣､･ｰｧｨｩｪｫｬｭｮｯ゛゜ゝゞﾞﾟ\u{3099}\u{309A}%¢°℃‰￠"
         .contains(c)
 }
 
-/// Characters that may not end a line: opening brackets and quotes, which
-/// belong with the text they open (kinsoku shori).
+/// Characters that may not end a line: opening brackets and quotes, and the
+/// currency signs that precede an amount (`￥＄￡`), which belong with the
+/// text they open (kinsoku shori).
 ///
 /// See: <https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages#Characters_not_permitted_at_the_end_of_a_line>
 #[inline]
 pub(super) fn is_line_end_prohibited(c: char) -> bool {
-    "([{（［｛〔〈《「『【〘〖〝‘“｟«｢".contains(c)
+    "([{（［｛〔〈《「『【〘〖〝‘“｟«｢$£¥＄￡￥".contains(c)
 }
 
 /// Whether a line may break between `before` and `after` under the line-start
