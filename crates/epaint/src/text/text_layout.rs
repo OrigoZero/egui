@@ -14,7 +14,10 @@ use crate::{
         face_store::FontFaceKey,
         fonts::FontsImpl,
         styled_metrics::StyledMetrics,
-        unicode::{is_breaking_space, is_cjk, is_cjk_break_allowed, is_combining_mark},
+        unicode::{
+            is_breaking_space, is_cjk, is_cjk_punctuation, is_combining_mark,
+            kinsoku_allows_break,
+        },
     },
 };
 
@@ -1461,10 +1464,13 @@ struct RowBreakCandidates {
     /// is always the primary candidate.
     space: Option<usize>,
 
-    /// Logograms (single character representing a whole word) or kana (Japanese hiragana and katakana) are good candidates for line break.
+    /// Logograms (single character representing a whole word), kana (Japanese hiragana and katakana)
+    /// and East Asian punctuation are good candidates for line break, where the line-start and
+    /// line-end rules allow it.
     cjk: Option<usize>,
 
-    /// Breaking anywhere before a CJK character is acceptable too.
+    /// Breaking anywhere before a CJK character is acceptable too, where the line-start and
+    /// line-end rules allow it.
     pre_cjk: Option<usize>,
 
     /// Breaking at a dash is a super-
@@ -1478,21 +1484,32 @@ struct RowBreakCandidates {
     /// Breaking after just random character is some
     /// times necessary.
     any: Option<usize>,
+
+    /// Breaking after a character where the line-start and line-end rules
+    /// (kinsoku shori) allow it, preferred over [`Self::any`] when a row has
+    /// to break inside a run with no word boundary.
+    any_kinsoku: Option<usize>,
 }
 
 impl RowBreakCandidates {
     fn add(&mut self, index: usize, glyphs: &[Glyph]) {
         let chr = glyphs[0].chr;
+        let next = glyphs.get(1).map(|glyph| glyph.chr);
+        let kinsoku_allows = next.is_none_or(|next| kinsoku_allows_break(chr, next));
+        let east_asian = |c: char| is_cjk(c) || is_cjk_punctuation(c);
         if is_breaking_space(chr) {
             self.space = Some(index);
-        } else if is_cjk(chr) && (glyphs.len() == 1 || is_cjk_break_allowed(glyphs[1].chr)) {
+        } else if east_asian(chr) && kinsoku_allows {
             self.cjk = Some(index);
         } else if chr == '-' {
             self.dash = Some(index);
         } else if chr.is_ascii_punctuation() {
             self.punctuation = Some(index);
-        } else if glyphs.len() > 1 && is_cjk(glyphs[1].chr) {
+        } else if next.is_some_and(east_asian) && kinsoku_allows {
             self.pre_cjk = Some(index);
+        }
+        if kinsoku_allows {
+            self.any_kinsoku = Some(index);
         }
         self.any = Some(index);
     }
@@ -1519,6 +1536,7 @@ impl RowBreakCandidates {
             self.word_boundary()
                 .or(self.dash)
                 .or(self.punctuation)
+                .or(self.any_kinsoku)
                 .or(self.any)
         }
     }
@@ -1531,6 +1549,7 @@ impl RowBreakCandidates {
             dash,
             punctuation,
             any,
+            any_kinsoku,
         } = self;
         if space.is_some_and(|s| s < index) {
             *space = None;
@@ -1549,6 +1568,9 @@ impl RowBreakCandidates {
         }
         if any.is_some_and(|s| s < index) {
             *any = None;
+        }
+        if any_kinsoku.is_some_and(|s| s < index) {
+            *any_kinsoku = None;
         }
     }
 }
@@ -1880,6 +1902,86 @@ mod tests {
                     !matches!(first, Some('，' | '：' | '？' | '！' | '）')),
                     "a row starts with {first:?} at {glyphs} glyphs wide"
                 );
+            }
+        }
+    }
+
+    /// Rows of `text` wrapped at `glyphs` tofu boxes wide (plus half a box), every box as wide as
+    /// every other, so a row would end just before any character at one width or another.
+    fn tofu_rows(text: &str, glyphs: usize) -> Vec<String> {
+        let mut fonts = Fonts::new(TextOptions::default(), FontDefinitions::empty())
+            .with_missing_glyph_policy(MissingGlyphPolicy::Tofu);
+        let mut fonts = fonts.with_pixels_per_point(2.0);
+        let font_id = FontId::proportional(14.0);
+        let one = fonts
+            .layout_no_wrap("一".to_owned(), font_id.clone(), Color32::WHITE)
+            .size()
+            .x;
+        let width = one * glyphs as f32 + 0.5 * one;
+        let galley = fonts.layout(text.to_owned(), font_id, Color32::WHITE, width);
+        galley.rows.iter().map(|placed| placed.row.text()).collect()
+    }
+
+    /// Japanese wraps by kinsoku shori: no row starts with a closing bracket, clause or sentence
+    /// punctuation, the prolonged sound mark or a small kana, and no row ends with an opening
+    /// bracket, at any width.
+    /// <https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages>
+    #[test]
+    fn japanese_rows_follow_the_line_start_and_line_end_rules() {
+        let text = "この「ワールド」は、まだ公開されていません。（公開するには、メニューの「公開」を選んでください！）\
+                    『ちょっと』待ってね、キャッシュ【更新】中です？ジョッキとファイルとディスクとトゥーンとフォントとチェック。\
+                    わぁ、ねぇ、うぅ、おぉ、ふぃ、きゃ、しゅ。";
+        let no_start = "）」』】、。！？ーぁぃぅぇぉっゃゅょァィゥェォッャュョ";
+        let no_end = "（「『【";
+        // The longest run the rules keep whole (`い！）`, `トゥー`) is three characters, so every
+        // width of four or more has a break the rules allow wherever a row runs out of room.
+        for glyphs in 4..40 {
+            let rows = tofu_rows(text, glyphs);
+            assert_eq!(rows.concat(), text, "the rows hold the whole text at {glyphs} glyphs wide");
+            for (i, row) in rows.iter().enumerate() {
+                let first = row.chars().next().unwrap();
+                let last = row.chars().last().unwrap();
+                assert!(
+                    i == 0 || !no_start.contains(first),
+                    "row {i} {row:?} starts with {first:?} at {glyphs} glyphs wide: {rows:?}"
+                );
+                assert!(
+                    i + 1 == rows.len() || !no_end.contains(last),
+                    "row {i} {row:?} ends with {last:?} at {glyphs} glyphs wide: {rows:?}"
+                );
+            }
+        }
+    }
+
+    /// A row may break between a closing and an opening bracket, and between full-width
+    /// punctuation and the text after it, the way it breaks between two ideographs.
+    #[test]
+    fn japanese_rows_break_beside_full_width_punctuation() {
+        // Each bracket pair is three boxes wide, so at four boxes the only breaks that keep every
+        // opening bracket with its word are the ones between `」` and `（`, and after `、`.
+        assert_eq!(
+            tofu_rows("「あ」（い）、「う」", 4),
+            vec!["「あ」", "（い）、", "「う」"]
+        );
+    }
+
+    /// Korean puts spaces between its words and breaks only there, never between two
+    /// syllables of a word.
+    #[test]
+    fn korean_rows_break_at_spaces_only() {
+        let text = "한국어 텍스트는 공백에서만 줄을 바꿉니다 그렇지요";
+        let words: Vec<&str> = text.split(' ').collect();
+        let longest = words.iter().map(|w| w.chars().count()).max().unwrap();
+        for glyphs in longest + 1..30 {
+            let rows = tofu_rows(text, glyphs);
+            assert_eq!(rows.concat(), text);
+            for row in &rows {
+                for word in row.split(' ').filter(|w| !w.is_empty()) {
+                    assert!(
+                        words.contains(&word),
+                        "{word:?} is not a whole word at {glyphs} glyphs wide: {rows:?}"
+                    );
+                }
             }
         }
     }

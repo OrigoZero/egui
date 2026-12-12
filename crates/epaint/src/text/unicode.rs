@@ -78,10 +78,44 @@ pub(super) fn is_cjk(c: char) -> bool {
     is_cjk_ideograph(c) || is_kana(c)
 }
 
+/// East Asian punctuation and full-width forms: the CJK Symbols and Punctuation
+/// block (`、。「」『』【】〜`) and the Halfwidth and Fullwidth Forms block
+/// (`（）！？：；，．` and the full-width letters and digits).
+///
+/// These sit between ideographs and kana in running text, so a line may break
+/// beside them the way it breaks between two ideographs, as long as the
+/// line-start and line-end rules allow it.
 #[inline]
-pub(super) fn is_cjk_break_allowed(c: char) -> bool {
-    // See: https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages#Characters_not_permitted_on_the_start_of_a_line.
-    !")]｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜?!‼⁇⁈⁉・、:;,。.！％），．：；？］”’…".contains(c)
+pub(super) fn is_cjk_punctuation(c: char) -> bool {
+    ('\u{3000}' <= c && c <= '\u{303F}') || ('\u{FF00}' <= c && c <= '\u{FFEF}')
+}
+
+/// Characters that may not start a line: closing brackets and quotes,
+/// clause and sentence punctuation, iteration marks, the prolonged sound mark
+/// and the small kana (kinsoku shori).
+///
+/// See: <https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages#Characters_not_permitted_on_the_start_of_a_line>
+/// and the JIS X 4051 line-start prohibitions.
+#[inline]
+pub(super) fn is_line_start_prohibited(c: char) -> bool {
+    ")]}｝〕〉》」』】〙〗〟'\"｠»ヽヾーァィゥェォッャュョヮヵヶぁぃぅぇぉっゃゅょゎゕゖㇰㇱㇲㇳㇴㇵㇶㇷㇸㇹㇺㇻㇼㇽㇾㇿ々〻‐゠–〜～?!‼⁇⁈⁉・、:;,。.！％），．：；？］”’…｡｣､･ｰｧｨｩｪｫｬｭｮｯ゛゜ゝゞ"
+        .contains(c)
+}
+
+/// Characters that may not end a line: opening brackets and quotes, which
+/// belong with the text they open (kinsoku shori).
+///
+/// See: <https://en.wikipedia.org/wiki/Line_breaking_rules_in_East_Asian_languages#Characters_not_permitted_at_the_end_of_a_line>
+#[inline]
+pub(super) fn is_line_end_prohibited(c: char) -> bool {
+    "([{（［｛〔〈《「『【〘〖〝‘“｟«｢".contains(c)
+}
+
+/// Whether a line may break between `before` and `after` under the line-start
+/// and line-end rules: `after` may start a line and `before` may end one.
+#[inline]
+pub(super) fn kinsoku_allows_break(before: char, after: char) -> bool {
+    !is_line_end_prohibited(before) && !is_line_start_prohibited(after)
 }
 
 /// Returns `true` if the character is a Unicode combining mark (categories Mn, Mc, Me).
