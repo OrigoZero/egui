@@ -251,9 +251,8 @@ pub struct Renderer {
     uniform_bind_group: wgpu::BindGroup,
     texture_bind_group_layout: wgpu::BindGroupLayout,
 
-    /// Uniform buffers each holding a single `u32` of texture flags
-    /// (see [`texture_flags`]), indexed by that flag value.
-    /// Read by the shader when `predictable_texture_filtering` is on.
+    /// Uniform buffers holding the texture flags the shader reads, one for each pair of sampling
+    /// flags and [`TextureEncoding`], indexed by [`texture_flags_index`].
     texture_flag_buffers: [wgpu::Buffer; NUM_TEXTURE_FLAGS],
 
     /// Map of egui texture IDs to textures and their associated bindgroups (texture view +
@@ -525,9 +524,11 @@ impl Renderer {
 
         let texture_flag_buffers = core::array::from_fn::<_, NUM_TEXTURE_FLAGS, _>(|flag| {
             let flag = flag as u32;
+            let sampling = flag % NUM_SAMPLING_FLAGS;
+            let encoding = flag / NUM_SAMPLING_FLAGS;
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                 label: Some(&format!("egui_texture_flags_{flag}")),
-                contents: bytemuck::bytes_of(&[flag, 0, 0, 0]),
+                contents: bytemuck::bytes_of(&[sampling, encoding, 0, 0]),
                 usage: wgpu::BufferUsages::UNIFORM,
             })
         });
@@ -866,8 +867,9 @@ impl Renderer {
                     },
                     wgpu::BindGroupEntry {
                         binding: 2,
-                        resource: self.texture_flag_buffers[texture_flags(nearest, wrap_mode)]
-                            .as_entire_binding(),
+                        resource: self.texture_flag_buffers
+                            [texture_flags_index(nearest, wrap_mode, TextureEncoding::default())]
+                        .as_entire_binding(),
                     },
                 ],
             })
@@ -962,12 +964,32 @@ impl Renderer {
     ///
     /// The texture must have the format [`wgpu::TextureFormat::Rgba8Unorm`].
     /// Any compare function supplied in the [`wgpu::SamplerDescriptor`] will be ignored.
-    #[expect(clippy::needless_pass_by_value)] // false positive
     pub fn register_native_texture_with_sampler_options(
         &mut self,
         device: &wgpu::Device,
         texture: &wgpu::TextureView,
         sampler_descriptor: wgpu::SamplerDescriptor<'_>,
+    ) -> epaint::TextureId {
+        self.register_native_texture_with_encoding(
+            device,
+            texture,
+            sampler_descriptor,
+            TextureEncoding::default(),
+        )
+    }
+
+    /// Registers a [`wgpu::Texture`] with a [`epaint::TextureId`], as
+    /// [`Self::register_native_texture_with_sampler_options`] does, stating how its texels are
+    /// encoded.
+    ///
+    /// The view may have any float-sampled format the sampler can filter.
+    #[expect(clippy::needless_pass_by_value)] // false positive
+    pub fn register_native_texture_with_encoding(
+        &mut self,
+        device: &wgpu::Device,
+        texture: &wgpu::TextureView,
+        sampler_descriptor: wgpu::SamplerDescriptor<'_>,
+        encoding: TextureEncoding,
     ) -> epaint::TextureId {
         profiling::function_scope!();
 
@@ -992,8 +1014,9 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: self.texture_flag_buffers[texture_flags(nearest, wrap_mode)]
-                        .as_entire_binding(),
+                    resource: self.texture_flag_buffers
+                        [texture_flags_index(nearest, wrap_mode, encoding)]
+                    .as_entire_binding(),
                 },
             ],
         });
@@ -1016,12 +1039,32 @@ impl Renderer {
     /// [`wgpu::SamplerDescriptor`] options.
     ///
     /// This allows applications to reuse [`epaint::TextureId`]s created with custom sampler options.
-    #[expect(clippy::needless_pass_by_value)] // false positive
     pub fn update_egui_texture_from_wgpu_texture_with_sampler_options(
         &mut self,
         device: &wgpu::Device,
         texture: &wgpu::TextureView,
         sampler_descriptor: wgpu::SamplerDescriptor<'_>,
+        id: epaint::TextureId,
+    ) {
+        self.update_egui_texture_from_wgpu_texture_with_encoding(
+            device,
+            texture,
+            sampler_descriptor,
+            TextureEncoding::default(),
+            id,
+        );
+    }
+
+    /// Registers a [`wgpu::Texture`] with an existing [`epaint::TextureId`], as
+    /// [`Self::update_egui_texture_from_wgpu_texture_with_sampler_options`] does, stating how its
+    /// texels are encoded.
+    #[expect(clippy::needless_pass_by_value)] // false positive
+    pub fn update_egui_texture_from_wgpu_texture_with_encoding(
+        &mut self,
+        device: &wgpu::Device,
+        texture: &wgpu::TextureView,
+        sampler_descriptor: wgpu::SamplerDescriptor<'_>,
+        encoding: TextureEncoding,
         id: epaint::TextureId,
     ) {
         profiling::function_scope!();
@@ -1055,8 +1098,9 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: self.texture_flag_buffers[texture_flags(nearest, wrap_mode)]
-                        .as_entire_binding(),
+                    resource: self.texture_flag_buffers
+                        [texture_flags_index(nearest, wrap_mode, encoding)]
+                    .as_entire_binding(),
                 },
             ],
         });
@@ -1249,8 +1293,53 @@ const WRAP_MODE_CLAMP_TO_EDGE: u32 = 0;
 const WRAP_MODE_REPEAT: u32 = 1;
 const WRAP_MODE_MIRRORED_REPEAT: u32 = 2;
 
-/// Number of distinct values [`texture_flags`] can return.
-const NUM_TEXTURE_FLAGS: usize = 6;
+/// Set in the texture encoding if sampling the texture answers linear light.
+///
+/// Must match `TEX_ENCODING_LINEAR_LIGHT` in `egui.wgsl`.
+const TEX_ENCODING_LINEAR_LIGHT: u32 = 1;
+
+/// Set in the texture encoding if the texture's colour is straight.
+///
+/// Must match `TEX_ENCODING_STRAIGHT_ALPHA` in `egui.wgsl`.
+const TEX_ENCODING_STRAIGHT_ALPHA: u32 = 2;
+
+/// Number of distinct sampling flags [`texture_flags_index`] takes.
+const NUM_SAMPLING_FLAGS: u32 = 6;
+
+/// Number of distinct values [`texture_flags_index`] can return.
+const NUM_TEXTURE_FLAGS: usize = NUM_SAMPLING_FLAGS as usize * 4;
+
+/// How the texels of a registered [`wgpu::Texture`] are encoded, as sampling its view answers
+/// them.
+///
+/// The default is how egui holds its own textures: gamma-encoded, with colour multiplied by
+/// alpha. A texture encoded another way is brought to that as it is sampled, so it blends the
+/// way a texture egui uploaded does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub struct TextureEncoding {
+    /// Sampling answers linear light: the view has an sRGB format, which the hardware decodes.
+    pub linear_light: bool,
+
+    /// Colour is stored as it is, for alpha to multiply. Otherwise it is stored multiplied by
+    /// alpha, in linear light when [`Self::linear_light`] is set.
+    pub straight_alpha: bool,
+}
+
+impl TextureEncoding {
+    fn bits(self) -> u32 {
+        let linear_light = if self.linear_light {
+            TEX_ENCODING_LINEAR_LIGHT
+        } else {
+            0
+        };
+        let straight_alpha = if self.straight_alpha {
+            TEX_ENCODING_STRAIGHT_ALPHA
+        } else {
+            0
+        };
+        linear_light | straight_alpha
+    }
+}
 
 fn wrap_mode_flag(wrap_mode: epaint::textures::TextureWrapMode) -> u32 {
     match wrap_mode {
@@ -1270,14 +1359,13 @@ fn address_mode_wrap_flag(address_mode: wgpu::AddressMode) -> u32 {
     }
 }
 
-/// Index into [`Renderer::texture_flag_buffers`]: the texture flags
-/// read by the shader when `predictable_texture_filtering` is on.
+/// Index into [`Renderer::texture_flag_buffers`]: the texture flags the shader reads.
 ///
-/// Bit 0: [`TEX_FLAG_NEAREST`].
-/// Bits 1+: one of the `WRAP_MODE_*` constants.
-fn texture_flags(nearest: bool, wrap_mode: u32) -> usize {
+/// The sampling flags, read when `predictable_texture_filtering` is on, are bit 0:
+/// [`TEX_FLAG_NEAREST`], bits 1+: one of the `WRAP_MODE_*` constants.
+fn texture_flags_index(nearest: bool, wrap_mode: u32, encoding: TextureEncoding) -> usize {
     let nearest = if nearest { TEX_FLAG_NEAREST } else { 0 };
-    (nearest | (wrap_mode << 1)) as usize
+    (NUM_SAMPLING_FLAGS * encoding.bits() + (nearest | (wrap_mode << 1))) as usize
 }
 
 fn create_sampler(

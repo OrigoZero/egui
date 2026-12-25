@@ -111,10 +111,22 @@ const WRAP_MODE_CLAMP_TO_EDGE: u32 = 0u;
 const WRAP_MODE_REPEAT: u32 = 1u;
 const WRAP_MODE_MIRRORED_REPEAT: u32 = 2u;
 
-/// Texture flags, only read when `predictable_texture_filtering` is on.
+/// Set in `r_tex_flags[1]` if sampling the texture answers linear light.
 ///
-/// Bit 0: `TEX_FLAG_NEAREST`.
-/// Bits 1+: one of the `WRAP_MODE_*` constants.
+/// Must match `TEX_ENCODING_LINEAR_LIGHT` in `renderer.rs`.
+const TEX_ENCODING_LINEAR_LIGHT: u32 = 1u;
+
+/// Set in `r_tex_flags[1]` if the texture's colour is not multiplied by alpha.
+///
+/// Must match `TEX_ENCODING_STRAIGHT_ALPHA` in `renderer.rs`.
+const TEX_ENCODING_STRAIGHT_ALPHA: u32 = 2u;
+
+/// Texture flags.
+///
+/// `[0]`, only read when `predictable_texture_filtering` is on:
+///   Bit 0: `TEX_FLAG_NEAREST`.
+///   Bits 1+: one of the `WRAP_MODE_*` constants.
+/// `[1]`: how the texture is encoded, the `TEX_ENCODING_*` bits.
 @group(1) @binding(2) var<uniform> r_tex_flags: vec4<u32>;
 
 /// Map a texel coordinate to a valid texel according to the texture's wrap mode.
@@ -132,8 +144,29 @@ fn wrap_texel_coord(coord: vec2<i32>, texture_size: vec2<i32>) -> vec2<i32> {
     }
 }
 
+/// A sampled texel as egui blends it: gamma-encoded, with colour multiplied by alpha.
+fn gamma_premultiplied(texel: vec4<f32>) -> vec4<f32> {
+    let encoding = r_tex_flags[1];
+    if encoding == 0u {
+        return texel;
+    }
+    let straight = (encoding & TEX_ENCODING_STRAIGHT_ALPHA) != 0u;
+    if (encoding & TEX_ENCODING_LINEAR_LIGHT) == 0u {
+        return vec4<f32>(texel.rgb * texel.a, texel.a);
+    }
+    // Colour takes its transfer function before alpha multiplies it.
+    var color = texel.rgb;
+    if !straight {
+        color = min(color / max(texel.a, 1.0e-5), vec3<f32>(1.0));
+    }
+    return vec4<f32>(gamma_from_linear_rgb(max(color, vec3<f32>(0.0))) * texel.a, texel.a);
+}
 
 fn sample_texture(in: VertexOutput) -> vec4<f32> {
+    return gamma_premultiplied(sample_texel(in));
+}
+
+fn sample_texel(in: VertexOutput) -> vec4<f32> {
     if r_locals.predictable_texture_filtering == 0 {
         // Hardware filtering: fast, but varies across GPUs and drivers.
         return textureSample(r_tex_color, r_tex_sampler, in.tex_coord);
