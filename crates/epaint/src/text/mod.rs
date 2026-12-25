@@ -33,6 +33,7 @@ pub use {
     },
     index::{ByteIndex, ByteRange, ByteRangeExt, CharIndex, CharRange, CharRangeExt},
     text_layout_types::*,
+    unicode::is_word_boundary,
 };
 
 /// Suggested character to use to replace those in password text fields.

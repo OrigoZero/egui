@@ -121,6 +121,20 @@ pub(super) fn kinsoku_allows_break(before: char, after: char) -> bool {
     !is_line_end_prohibited(before) && !is_line_start_prohibited(after)
 }
 
+/// Whether a line of wrapped text may end at `before` and go on at `after` with every word
+/// whole: after a space a line breaks at, and beside an East Asian character where the
+/// line-start and line-end rules allow it.
+///
+/// The text layout breaks a row at such a place where the row has one. A stretch of text with
+/// none is as wide as a box has to be to keep it on one row.
+#[inline]
+pub fn is_word_boundary(before: char, after: char) -> bool {
+    let east_asian = |c: char| is_cjk(c) || is_cjk_punctuation(c);
+    is_breaking_space(before)
+        || (kinsoku_allows_break(before, after)
+            && (east_asian(before) || (east_asian(after) && !before.is_ascii_punctuation())))
+}
+
 /// Returns `true` if the character is a Unicode combining mark (categories Mn, Mc, Me).
 ///
 /// These characters modify the preceding base character and should not be
