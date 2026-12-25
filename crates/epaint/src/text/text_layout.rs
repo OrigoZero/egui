@@ -2028,6 +2028,31 @@ mod tests {
         assert!(kinsoku_allows_break('ﾞ', 'ｶ'));
     }
 
+    /// [`crate::text::is_word_boundary`] names the places a row that runs out of room ends at in
+    /// preference to ending inside a word.
+    #[test]
+    fn a_row_ends_at_the_last_word_boundary_in_it() {
+        use crate::text::is_word_boundary;
+
+        let chars = "a1-/.\"($' \u{A0}\u{202F}\u{3000}語かー、。「」（！ｶﾞ한ก";
+        for first in chars.chars() {
+            for second in chars.chars() {
+                // The row holds `first`, `second` and some of the letters after them, between
+                // which no boundary stands.
+                let expected = if is_word_boundary(second, 'x') {
+                    2
+                } else if is_word_boundary(first, second) {
+                    1
+                } else {
+                    continue;
+                };
+                let text = format!("{first}{second}xxxxxxxx");
+                let rows = tofu_rows(&text, 4);
+                assert_eq!(rows[0].chars().count(), expected, "{text:?}: {rows:?}");
+            }
+        }
+    }
+
     /// Glyphs from a fallback face must sit on the baseline of the primary face.
     ///
     /// The y position used to come from the ascent of whichever face the glyph was found
