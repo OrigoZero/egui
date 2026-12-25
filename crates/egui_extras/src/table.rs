@@ -955,6 +955,7 @@ impl Table<'_> {
 
         let columns_ref = &columns;
         let widths_ref = &state.column_widths;
+        let dragged_widths_ref = &state.dragged_widths;
         let max_used_widths_ref = &mut max_used_widths;
 
         let scroll_area_out = scroll_area.show(ui, move |ui| {
@@ -978,6 +979,7 @@ impl Table<'_> {
                     has_header,
                     columns: columns_ref,
                     widths: widths_ref,
+                    dragged_widths: dragged_widths_ref,
                     max_used_widths: max_used_widths_ref,
                     striped,
                     row_index: 0,
@@ -1162,6 +1164,9 @@ pub struct TableBody<'a> {
     /// Current column widths.
     widths: &'a [f32],
 
+    /// The width the user dragged each column to, for those they did.
+    dragged_widths: &'a [Option<f32>],
+
     /// Accumulated maximum used widths for each column.
     max_used_widths: &'a mut [f32],
 
@@ -1218,6 +1223,14 @@ impl<'a> TableBody<'a> {
     /// is wrapped rather than clipped within the cell.
     pub fn widths(&self) -> &[f32] {
         self.widths
+    }
+
+    /// The width the user dragged each column to, for the columns they dragged.
+    ///
+    /// In a sizing pass ([`egui::Ui::is_sizing_pass`]) these are the columns whose width is
+    /// already chosen: contents that can be narrower than they would like fit themselves to it.
+    pub fn dragged_widths(&self) -> &[Option<f32>] {
+        self.dragged_widths
     }
 
     /// Add a single row with the given height.
@@ -1635,7 +1648,18 @@ mod tests {
         fit: Option<u64>,
         events: Vec<Event>,
     ) -> Vec<f32> {
+        show_body(ctx, needs, fit, events).0
+    }
+
+    /// As [`show`], with the widths the columns were dragged to beside those.
+    fn show_body(
+        ctx: &egui::Context,
+        needs: [f32; 2],
+        fit: Option<u64>,
+        events: Vec<Event>,
+    ) -> (Vec<f32>, Vec<Option<f32>>) {
         let mut widths = Vec::new();
+        let mut dragged = Vec::new();
         let input = RawInput {
             events,
             ..Default::default()
@@ -1650,6 +1674,7 @@ mod tests {
             }
             table.body(|mut body| {
                 widths = body.widths().to_vec();
+                dragged = body.dragged_widths().to_vec();
                 body.row(20.0, |mut row| {
                     for needs in needs {
                         row.col(|ui| {
@@ -1661,7 +1686,7 @@ mod tests {
             });
         });
         output.textures_delta.clear();
-        widths
+        (widths, dragged)
     }
 
     fn press(pos: Pos2, pressed: bool) -> Event {
@@ -1716,5 +1741,16 @@ mod tests {
         );
         assert_eq!(show(&ctx, [260.0, 130.0], Some(3), vec![])[0], 260.0);
         assert_eq!(show(&ctx, [150.0, 60.0], Some(4), vec![]), [dragged, 100.0]);
+    }
+
+    #[test]
+    fn the_body_names_the_columns_that_were_dragged() {
+        let ctx = egui::Context::default();
+        let dragged = || show_body(&ctx, [60.0, 60.0], Some(1), vec![]).1;
+        assert_eq!(dragged(), [None, None]);
+        drag(&ctx, [60.0, 60.0], Some(1), 50.0);
+        let widths = show(&ctx, [60.0, 60.0], Some(1), vec![]);
+        assert!(widths[0] > 140.0, "dragged to {}", widths[0]);
+        assert_eq!(dragged(), [Some(widths[0]), None]);
     }
 }
