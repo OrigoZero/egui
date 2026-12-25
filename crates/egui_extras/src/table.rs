@@ -312,6 +312,7 @@ pub struct TableBuilder<'a> {
     sense: egui::Sense,
     cell_margin: Option<Margin>,
     edge_margin: Vec2b,
+    fit: Option<u64>,
 }
 
 impl<'a> TableBuilder<'a> {
@@ -328,6 +329,7 @@ impl<'a> TableBuilder<'a> {
             sense: egui::Sense::hover(),
             cell_margin: None,
             edge_margin: Vec2b::TRUE,
+            fit: None,
         }
     }
 
@@ -521,6 +523,22 @@ impl<'a> TableBuilder<'a> {
         self
     }
 
+    /// Name the contents the automatic columns are sized to.
+    ///
+    /// The first time the table is shown with another `fit` than before, its
+    /// [`Column::auto`] columns are sized to their contents again, the way they are in a table
+    /// that has not been shown yet. A column the user dragged keeps the width it was dragged to
+    /// (and is wider only while its contents need it), until its edge is double-clicked.
+    ///
+    /// The pass that sizes the columns is redone in the same frame ([`egui::Context::request_discard`]).
+    ///
+    /// By default the columns are sized once, and from then on only get wider.
+    #[inline]
+    pub fn fit(mut self, fit: u64) -> Self {
+        self.fit = Some(fit);
+        self
+    }
+
     /// Reset all column widths.
     pub fn reset(&self) {
         let state_id = self.ui.scope_id().with(self.id_salt);
@@ -597,6 +615,7 @@ impl<'a> TableBuilder<'a> {
             sense,
             cell_margin,
             edge_margin,
+            fit,
         } = self;
 
         let (mut table_ui, inset, outside) = new_table_ui(parent, cell_margin, edge_margin);
@@ -615,6 +634,7 @@ impl<'a> TableBuilder<'a> {
             state_id,
             &columns,
             available_width - column_spacing(ui, &columns),
+            fit,
         );
 
         let max_used_widths = vec![0.0; columns.len()];
@@ -722,11 +742,25 @@ struct TableState {
     /// If known from previous frame
     #[cfg_attr(feature = "serde", serde(skip))]
     max_used_widths: Vec<f32>,
+
+    /// The width the user dragged each column to, for those they did.
+    #[cfg_attr(feature = "serde", serde(default))]
+    dragged_widths: Vec<Option<f32>>,
+
+    /// The contents the columns were last sized to: see [`TableBuilder::fit`].
+    #[cfg_attr(feature = "serde", serde(default))]
+    fit: Option<u64>,
 }
 
 impl TableState {
     /// Return true if we should do a sizing pass.
-    fn load(ui: &Ui, state_id: egui::Id, columns: &[Column], available_width: f32) -> (bool, Self) {
+    fn load(
+        ui: &Ui,
+        state_id: egui::Id,
+        columns: &[Column],
+        available_width: f32,
+        fit: Option<u64>,
+    ) -> (bool, Self) {
         let rect = Rect::from_min_size(ui.available_rect_before_wrap().min, Vec2::ZERO);
         ui.ctx().check_for_id_clash(state_id, rect, "Table");
 
@@ -738,16 +772,29 @@ impl TableState {
         // Make sure that the stored widths aren't out-dated:
         let state = state.filter(|state| state.column_widths.len() == columns.len());
 
+        let sizes_columns = state.as_ref().is_none_or(|state| state.fit != fit);
         let is_sizing_pass =
-            ui.is_sizing_pass() || state.is_none() && columns.iter().any(|c| c.is_auto());
+            ui.is_sizing_pass() || sizes_columns && columns.iter().any(|c| c.is_auto());
 
-        let mut state = state.unwrap_or_else(|| {
-            let initial_widths = to_sizing(columns).to_lengths(available_width, 0.0);
+        let mut dragged_widths = state
+            .as_ref()
+            .map(|state| state.dragged_widths.clone())
+            .unwrap_or_default();
+        dragged_widths.resize(columns.len(), None);
+
+        let mut state = state.filter(|_| !sizes_columns).unwrap_or_else(|| {
+            let mut widths = to_sizing(columns).to_lengths(available_width, 0.0);
+            for (width, dragged) in widths.iter_mut().zip(&dragged_widths) {
+                *width = dragged.unwrap_or(*width);
+            }
             Self {
-                column_widths: initial_widths,
+                column_widths: widths,
                 max_used_widths: Default::default(),
+                dragged_widths: Default::default(),
+                fit,
             }
         });
+        state.dragged_widths = dragged_widths;
 
         if state.max_used_widths.len() == columns.len() {
             // Make sure any non-resizable `remainder` columns are updated
@@ -1007,7 +1054,10 @@ impl Table<'_> {
 
             x += column.separator_left.width() + *column_width + margin_x;
 
-            if column.is_auto() && (is_sizing_pass || !column_is_resizable) {
+            if column.is_auto()
+                && (is_sizing_pass || !column_is_resizable)
+                && state.dragged_widths[i].is_none()
+            {
                 *column_width = width_range.clamp(max_used_widths[i]);
             } else if column_is_resizable {
                 let resize_id = column_resize_id(state_id, i);
@@ -1028,6 +1078,12 @@ impl Table<'_> {
                 if column.auto_size_this_frame {
                     // Auto-size: resize to what is needed.
                     *column_width = width_range.clamp(max_used_widths[i]);
+                    state.dragged_widths[i] = None;
+                    if state.fit.take().is_some() {
+                        // Contents that fill the column are measured in a sizing pass.
+                        ui.ctx()
+                            .request_discard("a column of a table is sized to its contents");
+                    }
                 } else if resize_response.dragged()
                     && let Some(pointer) = ui.ctx().pointer_latest_pos()
                 {
@@ -1049,6 +1105,7 @@ impl Table<'_> {
                     (p0.x, p1.x) = (line_x, line_x);
 
                     *column_width = new_width;
+                    state.dragged_widths[i] = Some(new_width);
                 }
 
                 let dragging_something_else =
@@ -1077,6 +1134,11 @@ impl Table<'_> {
         }
 
         state.max_used_widths = max_used_widths;
+
+        if is_sizing_pass && state.fit.is_some() && !ui.is_sizing_pass() {
+            ui.ctx()
+                .request_discard("the columns of a table were sized to their contents");
+        }
 
         state.store(ui, state_id);
 
@@ -1557,5 +1619,102 @@ impl Drop for TableRow<'_, '_> {
     #[inline]
     fn drop(&mut self) {
         self.layout.end_line();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Column, TableBuilder};
+    use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, pos2, vec2};
+
+    /// A frame that shows a table of two columns, each cell of which allocates its `needs`, or
+    /// the whole column where that is wider. Answers the widths the body was laid out with.
+    fn show(
+        ctx: &egui::Context,
+        needs: [f32; 2],
+        fit: Option<u64>,
+        events: Vec<Event>,
+    ) -> Vec<f32> {
+        let mut widths = Vec::new();
+        let input = RawInput {
+            events,
+            ..Default::default()
+        };
+        let mut output = ctx.run_ui(input, |ui| {
+            let mut table = TableBuilder::new(ui)
+                .resizable(true)
+                .column(Column::auto())
+                .column(Column::auto());
+            if let Some(fit) = fit {
+                table = table.fit(fit);
+            }
+            table.body(|mut body| {
+                widths = body.widths().to_vec();
+                body.row(20.0, |mut row| {
+                    for needs in needs {
+                        row.col(|ui| {
+                            let width = ui.available_width().max(needs);
+                            ui.allocate_space(vec2(width, 10.0));
+                        });
+                    }
+                });
+            });
+        });
+        output.textures_delta.clear();
+        widths
+    }
+
+    fn press(pos: Pos2, pressed: bool) -> Event {
+        Event::PointerButton {
+            pos,
+            button: PointerButton::Primary,
+            pressed,
+            modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Drag the edge of the first column by `by`.
+    fn drag(ctx: &egui::Context, needs: [f32; 2], fit: Option<u64>, by: f32) {
+        let widths = show(ctx, needs, fit, vec![]);
+        let left = ctx.content_rect().left() + ctx.global_style().spacing.window_margin.leftf();
+        let margin = ctx.global_style().visuals.table.cell_margin.sum().x;
+        let from = pos2(left + margin + widths[0], ctx.content_rect().top() + 12.0);
+        let to = from + vec2(by, 0.0);
+        show(ctx, needs, fit, vec![Event::PointerMoved(from)]);
+        show(ctx, needs, fit, vec![press(from, true)]);
+        show(ctx, needs, fit, vec![Event::PointerMoved(to)]);
+        show(ctx, needs, fit, vec![press(to, false)]);
+        show(ctx, needs, fit, vec![Event::PointerGone]);
+    }
+
+    #[test]
+    fn columns_are_sized_to_the_contents_the_table_names() {
+        let ctx = egui::Context::default();
+        assert_eq!(show(&ctx, [150.0, 60.0], Some(1), vec![]), [150.0, 100.0]);
+        assert_eq!(show(&ctx, [220.0, 60.0], Some(2), vec![]), [220.0, 100.0]);
+        assert_eq!(show(&ctx, [150.0, 60.0], Some(3), vec![]), [150.0, 100.0]);
+    }
+
+    #[test]
+    fn columns_that_name_no_contents_only_get_wider() {
+        let ctx = egui::Context::default();
+        for (needs, shown) in [(150.0, 150.0), (220.0, 220.0), (150.0, 220.0)] {
+            show(&ctx, [needs, 60.0], None, vec![]);
+            assert_eq!(show(&ctx, [needs, 60.0], None, vec![])[0], shown);
+        }
+    }
+
+    #[test]
+    fn a_column_keeps_the_width_it_was_dragged_to_whatever_the_table_holds() {
+        let ctx = egui::Context::default();
+        drag(&ctx, [150.0, 60.0], Some(1), 50.0);
+        let dragged = show(&ctx, [150.0, 60.0], Some(1), vec![])[0];
+        assert!((190.0..=210.0).contains(&dragged), "dragged to {dragged}");
+        assert_eq!(
+            show(&ctx, [150.0, 130.0], Some(2), vec![]),
+            [dragged, 130.0]
+        );
+        assert_eq!(show(&ctx, [260.0, 130.0], Some(3), vec![])[0], 260.0);
+        assert_eq!(show(&ctx, [150.0, 60.0], Some(4), vec![]), [dragged, 100.0]);
     }
 }
