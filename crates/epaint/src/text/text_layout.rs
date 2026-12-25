@@ -782,7 +782,14 @@ fn line_break(
 
         let potential_row_width = row_indent(out_rows) + paragraph.glyphs[i].max_x() - row_start_x;
 
-        if wrap_width < potential_row_width {
+        // The space after the last word that fits a row hangs past the row's end, so a row holds
+        // the words that fit it whether or not the space after them does.
+        let hangs = !job.wrap.break_anywhere
+            && row_start_idx < i
+            && is_breaking_space(paragraph.glyphs[i].chr)
+            && !is_breaking_space(paragraph.glyphs[i - 1].chr);
+
+        if wrap_width < potential_row_width && !hangs {
             // Row break:
 
             if first_row_indentation > 0.0
@@ -814,7 +821,8 @@ fn line_break(
                     .collect();
 
                 let section_index_at_start = glyphs[0].section_index;
-                let paragraph_max_x = glyphs.last().unwrap().max_x();
+                let row_max_x =
+                    max_x_without_hanging_space(&glyphs, wrap_width - row_indent(out_rows));
 
                 out_rows.push(PlacedRow {
                     pos: pos2(row_indent(out_rows), f32::NAN),
@@ -822,7 +830,7 @@ fn line_break(
                         section_index_at_start,
                         glyphs,
                         visuals: Default::default(),
-                        size: vec2(paragraph_max_x, 0.0),
+                        size: vec2(row_max_x, 0.0),
                     }),
                     ends_with_newline: false,
                 });
@@ -848,7 +856,6 @@ fn line_break(
             *elided = true; // can't fit another row
         } else {
             let paragraph_min_x = paragraph.glyphs[row_start_idx].pos.x - row_start_x;
-            let paragraph_max_x = paragraph.glyphs.last().unwrap().max_x() - row_start_x;
 
             let glyphs: Vec<Glyph> = paragraph.glyphs[row_start_idx..]
                 .iter()
@@ -858,6 +865,10 @@ fn line_break(
                     glyph
                 })
                 .collect();
+            let row_max_x = max_x_without_hanging_space(
+                &glyphs,
+                wrap_width - row_indent(out_rows) - paragraph_min_x,
+            );
 
             let section_index_at_start = glyphs[0].section_index;
 
@@ -867,11 +878,22 @@ fn line_break(
                     section_index_at_start,
                     glyphs,
                     visuals: Default::default(),
-                    size: vec2(paragraph_max_x - paragraph_min_x, 0.0),
+                    size: vec2(row_max_x, 0.0),
                 }),
                 ends_with_newline: false,
             });
         }
+    }
+}
+
+/// Where a row of `glyphs` ends: at its last glyph, or at the one before a last space that runs past
+/// `room`, which hangs there.
+fn max_x_without_hanging_space(glyphs: &[Glyph], room: f32) -> f32 {
+    match glyphs {
+        [.., word_end, space] if is_breaking_space(space.chr) && room < space.max_x() => {
+            word_end.max_x()
+        }
+        _ => glyphs.last().map_or(0.0, Glyph::max_x),
     }
 }
 
@@ -2026,6 +2048,34 @@ mod tests {
         assert!(!kinsoku_allows_break('か', '\u{3099}'));
         assert!(!kinsoku_allows_break('ハ', '\u{309A}'));
         assert!(kinsoku_allows_break('ﾞ', 'ｶ'));
+    }
+
+    /// A row holds the words that fit it, whether or not the space after them does, and is no wider
+    /// than its words.
+    #[test]
+    fn the_space_after_the_last_word_of_a_row_hangs() {
+        let mut fonts = Fonts::new(TextOptions::default(), FontDefinitions::default());
+        let mut fonts = fonts.with_pixels_per_point(1.0);
+        let font_id = FontId::proportional(20.0);
+        let mut size_of = |text: &str, width: f32| {
+            let galley = fonts.layout(text.to_owned(), font_id.clone(), Color32::WHITE, width);
+            let rows: Vec<String> = galley.rows.iter().map(|row| row.text()).collect();
+            (rows, galley.size().x)
+        };
+        let (_, lever) = size_of("lever", f32::INFINITY);
+        let (rows, width) = size_of("lever lever lever ", lever);
+        assert_eq!(rows, ["lever ", "lever ", "lever "]);
+        assert!(
+            width <= lever + 0.5,
+            "{width} is wider than the word, {lever}"
+        );
+        let (_, two) = size_of("lever lever", f32::INFINITY);
+        assert_eq!(
+            size_of("lever lever lever", two).0,
+            ["lever lever ", "lever"]
+        );
+        // A second space starts the next row.
+        assert_eq!(size_of("lever  lever", lever).0, ["lever ", " ", "lever"]);
     }
 
     /// [`crate::text::is_word_boundary`] names the places a row that runs out of room ends at in
