@@ -35,6 +35,7 @@ pub(crate) struct DatePickerPopup<'a> {
     pub start_end_years: Option<core::ops::RangeInclusive<i16>>,
     pub reverse_years: bool,
     pub year_scroll_to: Option<i16>,
+    pub today: Option<Date>,
     pub translations: &'a DatePickerTranslations,
 }
 
@@ -43,7 +44,8 @@ impl DatePickerPopup<'_> {
     pub fn draw(&mut self, ui: &mut Ui) -> bool {
         let words = self.translations;
         let id = ui.make_persistent_id("date_picker");
-        let today = jiff::ZonedDateTime::now().date();
+        let today = self.today;
+        let this_year = today.unwrap_or(*self.selection).year();
         let mut popup_state = ui
             .data_mut(|data| data.get_persisted::<DatePickerPopupState>(id))
             .unwrap_or_default();
@@ -89,7 +91,7 @@ impl DatePickerPopup<'_> {
                                     .show_ui(ui, |ui| {
                                         let (start_year, end_year) = match &self.start_end_years {
                                             Some(range) => (*range.start(), *range.end()),
-                                            None => (today.year() - 100, today.year() + 10),
+                                            None => (this_year - 100, this_year + 10),
                                         };
                                         let scroll_to_year =
                                             self.year_scroll_to.unwrap_or(popup_state.year);
@@ -216,7 +218,11 @@ impl DatePickerPopup<'_> {
                             });
                             strip.cell(|ui| {
                                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                                    if ui.button("<").on_hover_text(words.subtract_day.as_str()).clicked() {
+                                    if ui
+                                        .button("<")
+                                        .on_hover_text(words.subtract_day.as_str())
+                                        .clicked()
+                                    {
                                         popup_state.day -= 1;
                                         if popup_state.day == 0 {
                                             popup_state.month -= 1;
@@ -234,7 +240,11 @@ impl DatePickerPopup<'_> {
                             });
                             strip.cell(|ui| {
                                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                                    if ui.button(">").on_hover_text(words.add_day.as_str()).clicked() {
+                                    if ui
+                                        .button(">")
+                                        .on_hover_text(words.add_day.as_str())
+                                        .clicked()
+                                    {
                                         popup_state.day += 1;
                                         if popup_state.day > popup_state.last_day_of_month() {
                                             popup_state.day = 1;
@@ -252,7 +262,11 @@ impl DatePickerPopup<'_> {
                             });
                             strip.cell(|ui| {
                                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                                    if ui.button(">>").on_hover_text(words.add_month.as_str()).clicked() {
+                                    if ui
+                                        .button(">>")
+                                        .on_hover_text(words.add_month.as_str())
+                                        .clicked()
+                                    {
                                         popup_state.month += 1;
                                         if popup_state.month > 12 {
                                             popup_state.month = 1;
@@ -268,7 +282,11 @@ impl DatePickerPopup<'_> {
                             });
                             strip.cell(|ui| {
                                 ui.with_layout(Layout::top_down_justified(Align::Center), |ui| {
-                                    if ui.button(">>>").on_hover_text(words.add_year.as_str()).clicked() {
+                                    if ui
+                                        .button(">>>")
+                                        .on_hover_text(words.add_year.as_str())
+                                        .clicked()
+                                    {
                                         popup_state.year += 1;
                                         popup_state.day =
                                             popup_state.day.min(popup_state.last_day_of_month());
@@ -365,7 +383,7 @@ impl DatePickerPopup<'_> {
                                                             .fill(fill_color),
                                                         );
 
-                                                        if day == today {
+                                                        if Some(day) == today {
                                                             let stroke = ui
                                                                 .visuals()
                                                                 .widgets
@@ -437,5 +455,54 @@ impl DatePickerPopup<'_> {
         }
 
         saved && close
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// How many days the open calendar of 14 March 2026 marks as today.
+    fn marked_days(today: Option<Date>) -> usize {
+        fn circles(shape: &egui::Shape) -> usize {
+            match shape {
+                egui::Shape::Circle(_) => 1,
+                egui::Shape::Vec(shapes) => shapes.iter().map(circles).sum(),
+                _ => 0,
+            }
+        }
+        let ctx = egui::Context::default();
+        let mut shapes = Vec::new();
+        // The first pass sizes the calendar, the second draws it.
+        for _ in 0..2 {
+            let mut selection = Date::constant(2026, 3, 14);
+            let mut output = ctx.run_ui(Default::default(), |ui| {
+                DatePickerPopup {
+                    selection: &mut selection,
+                    button_id: Id::new("date"),
+                    combo_boxes: true,
+                    arrows: true,
+                    calendar: true,
+                    calendar_week: true,
+                    highlight_weekends: true,
+                    start_end_years: None,
+                    reverse_years: false,
+                    year_scroll_to: None,
+                    today,
+                    translations: DatePickerTranslations::shared_english(),
+                }
+                .draw(ui);
+            });
+            output.textures_delta.clear();
+            shapes = output.shapes;
+        }
+        shapes.iter().map(|clipped| circles(&clipped.shape)).sum()
+    }
+
+    #[test]
+    fn the_calendar_marks_the_day_it_is_told_is_today() {
+        assert_eq!(marked_days(Some(Date::constant(2026, 3, 20))), 1);
+        assert_eq!(marked_days(Some(Date::constant(2026, 7, 20))), 0);
+        assert_eq!(marked_days(None), 0);
     }
 }

@@ -23,6 +23,7 @@ pub struct DatePickerButton<'a> {
     start_end_years: Option<RangeInclusive<i16>>,
     reverse_years: bool,
     year_scroll_to: Option<i16>,
+    today: Option<Date>,
     translations: &'a DatePickerTranslations,
 }
 
@@ -41,6 +42,7 @@ impl<'a> DatePickerButton<'a> {
             start_end_years: None,
             reverse_years: false,
             year_scroll_to: None,
+            today: None,
             translations: DatePickerTranslations::shared_english(),
         }
     }
@@ -103,7 +105,9 @@ impl<'a> DatePickerButton<'a> {
         self
     }
 
-    /// Set the start and end years for the date picker. (Default: today's year - 100 to today's year + 10)
+    /// Set the start and end years for the date picker.
+    /// (Default: today's year - 100 to today's year + 10, or the same span around the
+    /// selected year when the picker knows no [`Self::today`])
     /// This will limit the years you can choose from in the dropdown to the specified range.
     ///
     /// For example, if you want to provide the range of years from 2000 to 2035, you can use:
@@ -129,12 +133,32 @@ impl<'a> DatePickerButton<'a> {
         self
     }
 
+    /// The day the calendar marks as today. (Default: the system's, with the
+    /// `datepicker_clock` feature; without it, no day is marked)
+    #[inline]
+    pub fn today(mut self, today: Date) -> Self {
+        self.today = Some(today);
+        self
+    }
+
     /// The words the picker draws. (Default: [`DatePickerTranslations::english`])
     #[inline]
     pub fn translations(mut self, translations: &'a DatePickerTranslations) -> Self {
         self.translations = translations;
         self
     }
+}
+
+/// Today by the system's clock and time zone.
+#[cfg(feature = "datepicker_clock")]
+fn system_today() -> Option<Date> {
+    Some(jiff::ZonedDateTime::now().date())
+}
+
+/// A build without the system's clock knows only the day the app states.
+#[cfg(not(feature = "datepicker_clock"))]
+fn system_today() -> Option<Date> {
+    None
 }
 
 impl Widget for DatePickerButton<'_> {
@@ -203,6 +227,7 @@ impl Widget for DatePickerButton<'_> {
                                 start_end_years: self.start_end_years,
                                 reverse_years: self.reverse_years,
                                 year_scroll_to: self.year_scroll_to,
+                                today: self.today.or_else(system_today),
                                 translations: self.translations,
                             }
                             .draw(ui)
