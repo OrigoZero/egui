@@ -194,7 +194,7 @@ impl StyleProvider<CheckboxStyle> for DefaultStyle {
                 // The box is small, so cap the rounding to keep it from looking like a radio button:
                 corner_radius: widget_visuals
                     .corner_radius
-                    .at_most((0.3 * spacing.icon_width).round() as u8),
+                    .at_most((0.3 * spacing.icon_width).round() as u16),
                 stroke: widget_visuals.bg_stroke,
                 ..Default::default()
             },

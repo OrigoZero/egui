@@ -143,7 +143,7 @@ pub struct Frame {
 fn frame_size() {
     assert_eq!(
         core::mem::size_of::<Frame>(),
-        32,
+        36,
         "Frame changed size! If it shrank - good! Update this test. If it grew - bad! Try to find a way to avoid it."
     );
     assert!(

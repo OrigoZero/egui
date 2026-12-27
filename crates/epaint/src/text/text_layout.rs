@@ -1330,7 +1330,7 @@ fn add_row_backgrounds(
                 if !stroke.is_empty() {
                     // Paint the stroke inside the background, so it never reaches outside it:
                     let half_width = 0.5 * stroke.width;
-                    let corner_radius = format.background_corner_radius - half_width as u8;
+                    let corner_radius = format.background_corner_radius - half_width as u16;
                     crate::tessellator::path::rounded_rectangle(
                         points,
                         RoundedRect::new(rect.shrink(half_width), corner_radius),

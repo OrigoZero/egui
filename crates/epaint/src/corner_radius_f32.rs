@@ -35,10 +35,10 @@ impl From<CornerRadiusF32> for CornerRadius {
     #[inline]
     fn from(cr: CornerRadiusF32) -> Self {
         Self {
-            nw: cr.nw.round() as u8,
-            ne: cr.ne.round() as u8,
-            sw: cr.sw.round() as u8,
-            se: cr.se.round() as u8,
+            nw: cr.nw.round() as u16,
+            ne: cr.ne.round() as u16,
+            sw: cr.sw.round() as u16,
+            se: cr.se.round() as u16,
         }
     }
 }

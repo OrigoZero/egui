@@ -2962,3 +2962,24 @@ fn tessellate_band_stroke_kind() {
         -2.0..=12.0
     );
 }
+
+#[test]
+fn a_radius_of_half_a_large_square_draws_a_circle() {
+    use crate::*;
+
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(1440.0, 1440.0));
+    let mut mesh = Mesh::default();
+    let options = TessellationOptions {
+        feathering: false,
+        ..Default::default()
+    };
+    Tessellator::new(1.0, options, [1, 1], vec![]).tessellate_shape(
+        RectShape::filled(rect, 720.0, Color32::WHITE).into(),
+        &mut mesh,
+    );
+
+    for vertex in &mesh.vertices {
+        let from_center = vertex.pos.distance(rect.center());
+        assert!((from_center - 720.0).abs() < 1.0, "{from_center}");
+    }
+}
