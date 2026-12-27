@@ -59,7 +59,7 @@ pub use self::{
     image::{ColorImage, FontColorTransferFunction, ImageData, ImageDelta},
     margin::Margin,
     margin_f32::*,
-    mesh::{Mesh, Mesh16, Vertex},
+    mesh::{Mesh, Mesh16, MeshFill, Vertex},
     rounded_rect::RoundedRect,
     shadow::Shadow,
     shapes::{

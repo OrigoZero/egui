@@ -145,8 +145,7 @@ fn wrap_texel_coord(coord: vec2<i32>, texture_size: vec2<i32>) -> vec2<i32> {
 }
 
 /// A sampled texel as egui blends it: gamma-encoded, with colour multiplied by alpha.
-fn gamma_premultiplied(texel: vec4<f32>) -> vec4<f32> {
-    let encoding = r_tex_flags[1];
+fn gamma_premultiplied(texel: vec4<f32>, encoding: u32) -> vec4<f32> {
     if encoding == 0u {
         return texel;
     }
@@ -163,7 +162,7 @@ fn gamma_premultiplied(texel: vec4<f32>) -> vec4<f32> {
 }
 
 fn sample_texture(in: VertexOutput) -> vec4<f32> {
-    return gamma_premultiplied(sample_texel(in));
+    return gamma_premultiplied(sample_texel(in), r_tex_flags[1]);
 }
 
 fn sample_texel(in: VertexOutput) -> vec4<f32> {
@@ -203,33 +202,82 @@ fn sample_texel(in: VertexOutput) -> vec4<f32> {
     }
 }
 
-@fragment
-fn fs_main_linear_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
-    // We expect "normal" textures that are NOT sRGB-aware.
-    let tex_gamma = sample_texture(in);
-    var out_color_gamma = in.color * tex_gamma;
+/// `color`, as egui blends it, for a target that takes linear light.
+fn linear_framebuffer(color: vec4<f32>, frag_coord: vec4<f32>) -> vec4<f32> {
+    var out_color_gamma = color;
     // Dither the float color down to eight bits to reduce banding.
     // This step is optional for egui backends.
     // Note that dithering is performed on the gamma encoded values,
     // because this function is used together with a srgb converting target.
     if r_locals.dithering == 1 {
-        let out_color_gamma_rgb = dither_interleaved(out_color_gamma.rgb, 256.0, in.position);
+        let out_color_gamma_rgb = dither_interleaved(out_color_gamma.rgb, 256.0, frag_coord);
         out_color_gamma = vec4<f32>(out_color_gamma_rgb, out_color_gamma.a);
     }
     let out_color_linear = linear_from_gamma_rgb(out_color_gamma.rgb);
     return vec4<f32>(out_color_linear, out_color_gamma.a);
 }
 
-@fragment
-fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
-    // We expect "normal" textures that are NOT sRGB-aware.
-    let tex_gamma = sample_texture(in);
-    var out_color_gamma = in.color * tex_gamma;
+/// `color`, as egui blends it, for a target that takes it so.
+fn gamma_framebuffer(color: vec4<f32>, frag_coord: vec4<f32>) -> vec4<f32> {
+    var out_color_gamma = color;
     // Dither the float color down to eight bits to reduce banding.
     // This step is optional for egui backends.
     if r_locals.dithering == 1 {
-        let out_color_gamma_rgb = dither_interleaved(out_color_gamma.rgb, 256.0, in.position);
+        let out_color_gamma_rgb = dither_interleaved(out_color_gamma.rgb, 256.0, frag_coord);
         out_color_gamma = vec4<f32>(out_color_gamma_rgb, out_color_gamma.a);
     }
     return out_color_gamma;
+}
+
+@fragment
+fn fs_main_linear_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
+    // We expect "normal" textures that are NOT sRGB-aware.
+    return linear_framebuffer(in.color * sample_texture(in), in.position);
+}
+
+@fragment
+fn fs_main_gamma_framebuffer(in: VertexOutput) -> @location(0) vec4<f32> {
+    // We expect "normal" textures that are NOT sRGB-aware.
+    return gamma_framebuffer(in.color * sample_texture(in), in.position);
+}
+
+// -----------------------------------------------
+// A mesh filled with a second texture, seen through the alpha of its own.
+
+@group(2) @binding(0) var r_fill_color: texture_2d<f32>;
+@group(2) @binding(1) var r_fill_sampler: sampler;
+@group(2) @binding(2) var<uniform> r_fill_flags: vec4<u32>;
+
+struct FillOutput {
+    @location(0) tex_coord: vec2<f32>,
+    @location(1) color: vec4<f32>, // gamma 0-1
+    @location(2) fill_coord: vec2<f32>,
+    @builtin(position) position: vec4<f32>,
+};
+
+@vertex
+fn vs_fill(
+    @location(0) a_pos: vec2<f32>,
+    @location(1) a_tex_coord: vec2<f32>,
+    @location(2) a_color: u32,
+    @location(3) a_fill_coord: vec2<f32>,
+) -> FillOutput {
+    let vertex = vs_main(a_pos, a_tex_coord, a_color);
+    return FillOutput(vertex.tex_coord, vertex.color, a_fill_coord, vertex.position);
+}
+
+fn filled(in: FillOutput) -> vec4<f32> {
+    let coverage = sample_texture(VertexOutput(in.tex_coord, in.color, in.position)).a;
+    let fill = gamma_premultiplied(textureSample(r_fill_color, r_fill_sampler, in.fill_coord), r_fill_flags[1]);
+    return in.color * fill * coverage;
+}
+
+@fragment
+fn fs_fill_linear_framebuffer(in: FillOutput) -> @location(0) vec4<f32> {
+    return linear_framebuffer(filled(in), in.position);
+}
+
+@fragment
+fn fs_fill_gamma_framebuffer(in: FillOutput) -> @location(0) vec4<f32> {
+    return gamma_framebuffer(filled(in), in.position);
 }
