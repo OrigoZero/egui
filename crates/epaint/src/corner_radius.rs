@@ -4,24 +4,24 @@
 /// If there is a stroke, then the stroke will have an inner and outer corner radius
 /// which will depends on its width and [`crate::StrokeKind`].
 ///
-/// The rounding uses `u8` to save space,
-/// so the amount of rounding is limited to integers in the range `[0, 255]`.
+/// The rounding uses `u16` to save space,
+/// so the amount of rounding is limited to integers in the range `[0, 65535]`.
 ///
 /// For calculations, you may want to use [`crate::CornerRadiusF32`] instead, which uses `f32`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
 pub struct CornerRadius {
     /// Radius of the rounding of the North-West (left top) corner.
-    pub nw: u8,
+    pub nw: u16,
 
     /// Radius of the rounding of the North-East (right top) corner.
-    pub ne: u8,
+    pub ne: u16,
 
     /// Radius of the rounding of the South-West (left bottom) corner.
-    pub sw: u8,
+    pub sw: u16,
 
     /// Radius of the rounding of the South-East (right bottom) corner.
-    pub se: u8,
+    pub se: u16,
 }
 
 impl Default for CornerRadius {
@@ -31,9 +31,9 @@ impl Default for CornerRadius {
     }
 }
 
-impl From<u8> for CornerRadius {
+impl From<u16> for CornerRadius {
     #[inline]
-    fn from(radius: u8) -> Self {
+    fn from(radius: u16) -> Self {
         Self::same(radius)
     }
 }
@@ -41,7 +41,7 @@ impl From<u8> for CornerRadius {
 impl From<f32> for CornerRadius {
     #[inline]
     fn from(radius: f32) -> Self {
-        Self::same(radius.round() as u8)
+        Self::same(radius.round() as u16)
     }
 }
 
@@ -56,7 +56,7 @@ impl CornerRadius {
 
     /// Same rounding on all four corners.
     #[inline]
-    pub const fn same(radius: u8) -> Self {
+    pub const fn same(radius: u16) -> Self {
         Self {
             nw: radius,
             ne: radius,
@@ -73,7 +73,7 @@ impl CornerRadius {
 
     /// Make sure each corner has a rounding of at least this.
     #[inline]
-    pub fn at_least(self, min: u8) -> Self {
+    pub fn at_least(self, min: u16) -> Self {
         Self {
             nw: self.nw.max(min),
             ne: self.ne.max(min),
@@ -84,7 +84,7 @@ impl CornerRadius {
 
     /// Make sure each corner has a rounding of at most this.
     #[inline]
-    pub fn at_most(self, max: u8) -> Self {
+    pub fn at_most(self, max: u16) -> Self {
         Self {
             nw: self.nw.min(max),
             ne: self.ne.min(max),
@@ -112,10 +112,10 @@ impl core::ops::Add for CornerRadius {
     }
 }
 
-impl core::ops::Add<u8> for CornerRadius {
+impl core::ops::Add<u16> for CornerRadius {
     type Output = Self;
     #[inline]
-    fn add(self, rhs: u8) -> Self {
+    fn add(self, rhs: u16) -> Self {
         Self {
             nw: self.nw.saturating_add(rhs),
             ne: self.ne.saturating_add(rhs),
@@ -137,9 +137,9 @@ impl core::ops::AddAssign for CornerRadius {
     }
 }
 
-impl core::ops::AddAssign<u8> for CornerRadius {
+impl core::ops::AddAssign<u16> for CornerRadius {
     #[inline]
-    fn add_assign(&mut self, rhs: u8) {
+    fn add_assign(&mut self, rhs: u16) {
         *self = Self {
             nw: self.nw.saturating_add(rhs),
             ne: self.ne.saturating_add(rhs),
@@ -162,10 +162,10 @@ impl core::ops::Sub for CornerRadius {
     }
 }
 
-impl core::ops::Sub<u8> for CornerRadius {
+impl core::ops::Sub<u16> for CornerRadius {
     type Output = Self;
     #[inline]
-    fn sub(self, rhs: u8) -> Self {
+    fn sub(self, rhs: u16) -> Self {
         Self {
             nw: self.nw.saturating_sub(rhs),
             ne: self.ne.saturating_sub(rhs),
@@ -187,9 +187,9 @@ impl core::ops::SubAssign for CornerRadius {
     }
 }
 
-impl core::ops::SubAssign<u8> for CornerRadius {
+impl core::ops::SubAssign<u16> for CornerRadius {
     #[inline]
-    fn sub_assign(&mut self, rhs: u8) {
+    fn sub_assign(&mut self, rhs: u16) {
         *self = Self {
             nw: self.nw.saturating_sub(rhs),
             ne: self.ne.saturating_sub(rhs),
@@ -204,10 +204,10 @@ impl core::ops::Div<f32> for CornerRadius {
     #[inline]
     fn div(self, rhs: f32) -> Self {
         Self {
-            nw: (self.nw as f32 / rhs) as u8,
-            ne: (self.ne as f32 / rhs) as u8,
-            sw: (self.sw as f32 / rhs) as u8,
-            se: (self.se as f32 / rhs) as u8,
+            nw: (self.nw as f32 / rhs) as u16,
+            ne: (self.ne as f32 / rhs) as u16,
+            sw: (self.sw as f32 / rhs) as u16,
+            se: (self.se as f32 / rhs) as u16,
         }
     }
 }
@@ -216,10 +216,10 @@ impl core::ops::DivAssign<f32> for CornerRadius {
     #[inline]
     fn div_assign(&mut self, rhs: f32) {
         *self = Self {
-            nw: (self.nw as f32 / rhs) as u8,
-            ne: (self.ne as f32 / rhs) as u8,
-            sw: (self.sw as f32 / rhs) as u8,
-            se: (self.se as f32 / rhs) as u8,
+            nw: (self.nw as f32 / rhs) as u16,
+            ne: (self.ne as f32 / rhs) as u16,
+            sw: (self.sw as f32 / rhs) as u16,
+            se: (self.se as f32 / rhs) as u16,
         };
     }
 }
@@ -229,10 +229,10 @@ impl core::ops::Mul<f32> for CornerRadius {
     #[inline]
     fn mul(self, rhs: f32) -> Self {
         Self {
-            nw: (self.nw as f32 * rhs) as u8,
-            ne: (self.ne as f32 * rhs) as u8,
-            sw: (self.sw as f32 * rhs) as u8,
-            se: (self.se as f32 * rhs) as u8,
+            nw: (self.nw as f32 * rhs) as u16,
+            ne: (self.ne as f32 * rhs) as u16,
+            sw: (self.sw as f32 * rhs) as u16,
+            se: (self.se as f32 * rhs) as u16,
         }
     }
 }
@@ -241,10 +241,10 @@ impl core::ops::MulAssign<f32> for CornerRadius {
     #[inline]
     fn mul_assign(&mut self, rhs: f32) {
         *self = Self {
-            nw: (self.nw as f32 * rhs) as u8,
-            ne: (self.ne as f32 * rhs) as u8,
-            sw: (self.sw as f32 * rhs) as u8,
-            se: (self.se as f32 * rhs) as u8,
+            nw: (self.nw as f32 * rhs) as u16,
+            ne: (self.ne as f32 * rhs) as u16,
+            sw: (self.sw as f32 * rhs) as u16,
+            se: (self.se as f32 * rhs) as u16,
         };
     }
 }

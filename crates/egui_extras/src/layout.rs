@@ -263,7 +263,7 @@ impl<'l> StripLayout<'l> {
 
             // Round the corners of the table, inside the outline:
             let radius = table_style.corner_radius;
-            let corner = |is_corner: bool, r: u8| if is_corner { r } else { 0 };
+            let corner = |is_corner: bool, r: u16| if is_corner { r } else { 0 };
             corner_radius = egui::CornerRadius {
                 nw: corner(cell.row.top && cell.first_col, radius.nw),
                 ne: corner(cell.row.top && cell.last_col, radius.ne),
