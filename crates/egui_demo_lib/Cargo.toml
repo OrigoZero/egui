@@ -29,7 +29,7 @@ ignored = ["image"] # We need the png feature
 [features]
 default = []
 
-jiff = ["egui_extras/datepicker", "dep:jiff"]
+jiff = ["egui_extras/datepicker_clock", "dep:jiff"]
 
 ## Allow serialization using [`serde`](https://docs.rs/serde).
 serde = ["egui/serde", "dep:serde", "egui_extras/serde"]
