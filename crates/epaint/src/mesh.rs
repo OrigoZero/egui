@@ -54,6 +54,21 @@ pub struct Vertex {
     pub uv: Pos2, // 64 bit
 }
 
+/// What a [`Mesh`] is filled with: a second texture, seen through the alpha of the mesh's own.
+///
+/// A mesh of glyphs with a fill draws words cut out of a picture, and a picture with a fill draws
+/// the fill in the picture's shape. The colour of each vertex tints the fill.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
+pub struct MeshFill {
+    /// The texture that is drawn.
+    pub texture_id: TextureId,
+
+    /// Where each of the mesh's vertices stands in it, (0, 0) its left top corner and (1, 1) its
+    /// right bottom one: as many as the mesh has vertices.
+    pub uvs: Vec<Pos2>,
+}
+
 /// Textured triangles in two dimensions.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize, serde::Serialize))]
@@ -70,6 +85,10 @@ pub struct Mesh {
 
     /// The texture to use when drawing these triangles.
     pub texture_id: TextureId,
+
+    /// The texture drawn through the alpha of [`Self::texture_id`], for a mesh that is filled with
+    /// one. A filled mesh is a [`crate::Primitive`] of its own: nothing is appended to it.
+    pub fill: Option<Box<MeshFill>>,
     // TODO(emilk): bounding rectangle
 }
 
@@ -86,6 +105,7 @@ impl Mesh {
         self.indices.clear();
         self.vertices.clear();
         self.vertices = Default::default();
+        self.fill = None;
     }
 
     /// Returns the amount of memory used by the vertices and indices.
@@ -104,6 +124,13 @@ impl Mesh {
         } else {
             false
         }
+    }
+
+    /// Is there one place in the fill for each vertex, in a mesh that has one?
+    pub fn is_fill_valid(&self) -> bool {
+        self.fill
+            .as_ref()
+            .is_none_or(|fill| fill.uvs.len() == self.vertices.len())
     }
 
     pub fn is_empty(&self) -> bool {
@@ -149,7 +176,12 @@ impl Mesh {
 
         if self.is_empty() {
             self.texture_id = other.texture_id;
+            self.fill.clone_from(&other.fill);
         } else {
+            assert!(
+                self.fill.is_none() && other.fill.is_none(),
+                "Can't merge a filled Mesh with another"
+            );
             assert_eq!(
                 self.texture_id, other.texture_id,
                 "Can't merge Mesh using different textures"
@@ -239,7 +271,7 @@ impl Mesh {
     /// This is for platforms that only support 16-bit index buffers.
     ///
     /// Splits this mesh into many smaller meshes (if needed)
-    /// where the smaller meshes have 16-bit indices.
+    /// where the smaller meshes have 16-bit indices. They carry no [`Self::fill`].
     pub fn split_to_u16(self) -> Vec<Mesh16> {
         debug_assert!(self.is_valid(), "Mesh is invalid");
 

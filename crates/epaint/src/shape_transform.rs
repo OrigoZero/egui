@@ -116,6 +116,7 @@ pub fn adjust_colors(
                 indices: _,
                 vertices,
                 texture_id: _,
+                fill: _,
             } = Arc::make_mut(mesh);
 
             for v in vertices {

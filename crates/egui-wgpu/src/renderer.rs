@@ -242,8 +242,15 @@ pub struct Renderer {
     /// black, without blending.
     clear_pipeline: wgpu::RenderPipeline,
 
+    /// Draws a mesh with a [`epaint::MeshFill`]. Built for the first one there is.
+    fill_pipeline: Option<wgpu::RenderPipeline>,
+    output_color_format: wgpu::TextureFormat,
+
     index_buffer: SlicedBuffer,
     vertex_buffer: SlicedBuffer,
+
+    /// The places of the filled meshes' vertices in their fills, a slice for each filled mesh.
+    fill_buffer: SlicedBuffer,
 
     uniform_buffer: wgpu::Buffer,
     previous_uniform_buffer_content: UniformBuffer,
@@ -270,15 +277,16 @@ pub struct Renderer {
     pub callback_resources: CallbackResources,
 }
 
-/// The pipelines that draw into a target of `output_color_format`: the one that draws meshes and
-/// the one that draws [`Primitive::Clear`].
-fn create_pipelines(
+/// The pipeline that draws meshes into a target of `output_color_format`, or with `filled` the
+/// one that draws the meshes with a [`epaint::MeshFill`].
+fn create_mesh_pipeline(
     device: &wgpu::Device,
     output_color_format: wgpu::TextureFormat,
     options: &RendererOptions,
     uniform_bind_group_layout: &wgpu::BindGroupLayout,
     texture_bind_group_layout: &wgpu::BindGroupLayout,
-) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    filled: bool,
+) -> wgpu::RenderPipeline {
     profiling::function_scope!();
 
     let shader = wgpu::ShaderModuleDescriptor {
@@ -295,7 +303,8 @@ fn create_pipelines(
         bind_group_layouts: &[
             Some(uniform_bind_group_layout),
             Some(texture_bind_group_layout),
-        ],
+            Some(texture_bind_group_layout),
+        ][..if filled { 3 } else { 2 }],
         immediate_size: 0,
     });
 
@@ -309,22 +318,42 @@ fn create_pipelines(
             bias: wgpu::DepthBiasState::default(),
         });
 
-    let pipeline = {
+    let entry_point = match (output_color_format.has_srgb_suffix(), filled) {
+        (true, true) => "fs_fill_linear_framebuffer",
+        (true, false) => "fs_main_linear_framebuffer",
+        (false, true) => "fs_fill_gamma_framebuffer",
+        (false, false) => "fs_main_gamma_framebuffer", // this is what we prefer
+    };
+    if output_color_format.has_srgb_suffix() {
+        log::warn!(
+            "Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm"
+        );
+    }
+
+    {
         profiling::scope!("create_render_pipeline");
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("egui_pipeline"),
+            label: Some(if filled { "egui_fill_pipeline" } else { "egui_pipeline" }),
             layout: Some(&pipeline_layout),
             vertex: wgpu::VertexState {
-                entry_point: Some("vs_main"),
+                entry_point: Some(if filled { "vs_fill" } else { "vs_main" }),
                 module: &module,
-                buffers: &[Some(wgpu::VertexBufferLayout {
-                    array_stride: 5 * 4,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    // 0: vec2 position
-                    // 1: vec2 texture coordinates
-                    // 2: uint color
-                    attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
-                })],
+                buffers: &[
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 5 * 4,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        // 0: vec2 position
+                        // 1: vec2 texture coordinates
+                        // 2: uint color
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2, 2 => Uint32],
+                    }),
+                    Some(wgpu::VertexBufferLayout {
+                        array_stride: 2 * 4,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        // 3: vec2 place in the fill
+                        attributes: &wgpu::vertex_attr_array![3 => Float32x2],
+                    }),
+                ][..if filled { 2 } else { 1 }],
                 compilation_options: wgpu::PipelineCompilationOptions::default()
             },
             primitive: wgpu::PrimitiveState {
@@ -345,12 +374,7 @@ fn create_pipelines(
 
             fragment: Some(wgpu::FragmentState {
                 module: &module,
-                entry_point: Some(if output_color_format.has_srgb_suffix() {
-                    log::warn!("Detected a linear (sRGBA aware) framebuffer {output_color_format:?}. egui prefers Rgba8Unorm or Bgra8Unorm");
-                    "fs_main_linear_framebuffer"
-                } else {
-                    "fs_main_gamma_framebuffer" // this is what we prefer
-                }),
+                entry_point: Some(entry_point),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: output_color_format,
                     blend: Some(wgpu::BlendState {
@@ -373,7 +397,28 @@ fn create_pipelines(
             cache: None,
         }
     )
-    };
+    }
+}
+
+/// The pipelines every target of `output_color_format` is drawn through: the one that draws meshes
+/// and the one that draws [`Primitive::Clear`].
+fn create_pipelines(
+    device: &wgpu::Device,
+    output_color_format: wgpu::TextureFormat,
+    options: &RendererOptions,
+    uniform_bind_group_layout: &wgpu::BindGroupLayout,
+    texture_bind_group_layout: &wgpu::BindGroupLayout,
+) -> (wgpu::RenderPipeline, wgpu::RenderPipeline) {
+    profiling::function_scope!();
+
+    let pipeline = create_mesh_pipeline(
+        device,
+        output_color_format,
+        options,
+        uniform_bind_group_layout,
+        texture_bind_group_layout,
+        false,
+    );
 
     let clear_pipeline = {
         profiling::scope!("create_clear_pipeline");
@@ -549,6 +594,13 @@ impl Renderer {
         Self {
             pipeline,
             clear_pipeline,
+            fill_pipeline: None,
+            output_color_format,
+            fill_buffer: SlicedBuffer {
+                buffer: create_vertex_buffer(device, 4),
+                slices: Vec::new(),
+                capacity: 4,
+            },
             vertex_buffer: SlicedBuffer {
                 buffer: create_vertex_buffer(device, VERTEX_BUFFER_START_CAPACITY),
                 slices: Vec::with_capacity(64),
@@ -593,6 +645,53 @@ impl Renderer {
             &self.uniform_bind_group_layout,
             &self.texture_bind_group_layout,
         );
+        self.fill_pipeline = None;
+        self.output_color_format = output_color_format;
+    }
+
+    /// Upload where the vertices of the filled meshes among `paint_jobs` stand in their fills.
+    fn update_fill_buffer(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        paint_jobs: &[epaint::ClippedPrimitive],
+    ) {
+        self.fill_buffer.slices.clear();
+        let mut uvs: Vec<epaint::Pos2> = Vec::new();
+        for epaint::ClippedPrimitive { primitive, .. } in paint_jobs {
+            if let Primitive::Mesh(mesh) = primitive
+                && let Some(fill) = &mesh.fill
+            {
+                let start = uvs.len();
+                uvs.extend_from_slice(&fill.uvs);
+                // A vertex without a place of its own is drawn from the corner of the fill.
+                uvs.resize(start + mesh.vertices.len(), epaint::Pos2::ZERO);
+                let bytes = core::mem::size_of::<epaint::Pos2>();
+                self.fill_buffer
+                    .slices
+                    .push(start * bytes..uvs.len() * bytes);
+            }
+        }
+        if uvs.is_empty() {
+            return;
+        }
+        let contents: &[u8] = bytemuck::cast_slice(&uvs);
+        if self.fill_buffer.capacity < contents.len() as u64 {
+            self.fill_buffer.capacity =
+                (self.fill_buffer.capacity * 2).at_least(contents.len() as u64);
+            self.fill_buffer.buffer = create_vertex_buffer(device, self.fill_buffer.capacity);
+        }
+        queue.write_buffer(&self.fill_buffer.buffer, 0, contents);
+        if self.fill_pipeline.is_none() {
+            self.fill_pipeline = Some(create_mesh_pipeline(
+                device,
+                self.output_color_format,
+                &self.options,
+                &self.uniform_bind_group_layout,
+                &self.texture_bind_group_layout,
+                true,
+            ));
+        }
     }
 
     /// Executes the egui renderer onto an existing wgpu renderpass.
@@ -622,6 +721,7 @@ impl Renderer {
 
         let mut index_buffer_slices = self.index_buffer.slices.iter();
         let mut vertex_buffer_slices = self.vertex_buffer.slices.iter();
+        let mut fill_buffer_slices = self.fill_buffer.slices.iter();
 
         for epaint::ClippedPrimitive {
             clip_rect,
@@ -647,7 +747,10 @@ impl Renderer {
 
                 if rect.width == 0 || rect.height == 0 {
                     // Skip rendering zero-sized clip areas.
-                    if let Primitive::Mesh(_) = primitive {
+                    if let Primitive::Mesh(mesh) = primitive {
+                        if mesh.fill.is_some() {
+                            fill_buffer_slices.next();
+                        }
                         // If this is a mesh, we need to advance the index and vertex buffer iterators:
                         index_buffer_slices
                             .next()
@@ -671,6 +774,26 @@ impl Renderer {
                         .next()
                         .expect("You must call .update_buffers() before .render()");
 
+                    if let Some(fill) = &mesh.fill {
+                        let fill_buffer_slice = fill_buffer_slices
+                            .next()
+                            .expect("You must call .update_buffers() before .render()");
+                        let (Some(pipeline), Some(Texture { bind_group, .. })) =
+                            (&self.fill_pipeline, self.textures.get(&fill.texture_id))
+                        else {
+                            log::warn!("Missing texture: {:?}", fill.texture_id);
+                            continue;
+                        };
+                        render_pass.set_pipeline(pipeline);
+                        render_pass.set_bind_group(2, bind_group, &[]);
+                        render_pass.set_vertex_buffer(
+                            1,
+                            self.fill_buffer.buffer.slice(
+                                fill_buffer_slice.start as u64..fill_buffer_slice.end as u64,
+                            ),
+                        );
+                    }
+
                     if let Some(Texture { bind_group, .. }) = self.textures.get(&mesh.texture_id) {
                         render_pass.set_bind_group(1, bind_group, &[]);
                         render_pass.set_index_buffer(
@@ -688,6 +811,9 @@ impl Renderer {
                         render_pass.draw_indexed(0..mesh.indices.len() as u32, 0, 0..1);
                     } else {
                         log::warn!("Missing texture: {:?}", mesh.texture_id);
+                    }
+                    if mesh.fill.is_some() {
+                        render_pass.set_pipeline(&self.pipeline);
                     }
                 }
                 Primitive::Callback(callback) => {
@@ -1252,6 +1378,8 @@ impl Renderer {
             }
         }
 
+        self.update_fill_buffer(device, queue, paint_jobs);
+
         let mut user_cmd_bufs = Vec::new();
         {
             profiling::scope!("prepare callbacks");
@@ -1469,3 +1597,132 @@ const _: () = {
     const fn assert_send_sync<T: Send + Sync>() {}
     assert_send_sync::<Renderer>();
 };
+
+/// A mesh with a fill draws the fill in the shape of its own texture's alpha, tinted by its
+/// vertices, and the meshes after it draw as they are.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn a_filled_mesh_draws_its_fill_through_its_own_alpha() {
+    use epaint::{
+        ClippedPrimitive, Color32, ColorImage, Mesh, MeshFill, Pos2, Rect, TextureId, vec2,
+    };
+
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        return; // Without a GPU there is nothing to draw with.
+    };
+    let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).unwrap();
+    let format = wgpu::TextureFormat::Rgba8Unorm;
+    let options = RendererOptions {
+        dithering: false,
+        predictable_texture_filtering: true,
+        ..Default::default()
+    };
+    let mut renderer = Renderer::new(&device, format, options);
+    let (mask, fill) = (TextureId::Managed(1), TextureId::Managed(2));
+    for (id, texels) in [
+        (mask, [Color32::WHITE, Color32::TRANSPARENT]),
+        (fill, [Color32::GREEN, Color32::RED]),
+    ] {
+        let image = ColorImage::new([2, 1], texels.to_vec());
+        let delta = epaint::ImageDelta::full(image, epaint::textures::TextureOptions::NEAREST);
+        renderer.update_texture(&device, &queue, id, &delta);
+    }
+
+    // Four pixels: the filled mesh over all of them, then a plain one over the last.
+    let everything = Rect::from_min_size(Pos2::ZERO, vec2(4.0, 1.0));
+    let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    let mut filled = Mesh::with_texture(mask);
+    filled.add_rect_with_uv(everything, whole, Color32::WHITE);
+    // The fill runs from its first texel to its second twice over the four pixels' first half.
+    let uvs = filled
+        .vertices
+        .iter()
+        .map(|v| Pos2::new(v.pos.x * 0.5, 0.5))
+        .collect();
+    filled.fill = Some(Box::new(MeshFill {
+        texture_id: fill,
+        uvs,
+    }));
+    let mut plain = Mesh::with_texture(fill);
+    plain.add_rect_with_uv(
+        Rect::from_min_max(Pos2::new(3.0, 0.0), Pos2::new(4.0, 1.0)),
+        Rect::from_min_max(Pos2::ZERO, Pos2::new(0.5, 1.0)),
+        Color32::WHITE,
+    );
+    let jobs = [filled, plain].map(|mesh| ClippedPrimitive {
+        clip_rect: everything,
+        primitive: Primitive::Mesh(mesh),
+    });
+
+    let size = wgpu::Extent3d {
+        width: 4,
+        height: 1,
+        depth_or_array_layers: 1,
+    };
+    let target = device.create_texture(&wgpu::TextureDescriptor {
+        label: None,
+        size,
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    });
+    let pixels = device.create_buffer(&wgpu::BufferDescriptor {
+        label: None,
+        size: 256,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let screen = ScreenDescriptor {
+        size_in_pixels: [4, 1],
+        pixels_per_point: 1.0,
+    };
+    let mut encoder = device.create_command_encoder(&Default::default());
+    renderer.update_buffers(&device, &queue, &mut encoder, &jobs, &screen);
+    let view = target.create_view(&Default::default());
+    let mut pass = encoder
+        .begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+                depth_slice: None,
+            })],
+            ..Default::default()
+        })
+        .forget_lifetime();
+    renderer.render(&mut pass, &jobs, &screen);
+    drop(pass);
+    encoder.copy_texture_to_buffer(
+        target.as_image_copy(),
+        wgpu::TexelCopyBufferInfo {
+            buffer: &pixels,
+            layout: wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(256),
+                rows_per_image: None,
+            },
+        },
+        size,
+    );
+    queue.submit([encoder.finish()]);
+    pixels
+        .slice(..)
+        .map_async(wgpu::MapMode::Read, |mapped| mapped.unwrap());
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+
+    let drawn = pixels.slice(..16).get_mapped_range().unwrap().to_vec();
+    let (green, red, clear) = (Color32::GREEN, Color32::RED, Color32::TRANSPARENT);
+    assert_eq!(
+        drawn,
+        [green, red, clear, green].map(|c| c.to_array()).concat()
+    );
+}

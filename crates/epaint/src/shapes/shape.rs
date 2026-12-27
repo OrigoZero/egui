@@ -350,6 +350,7 @@ impl Shape {
                 Vertex::untextured(rect.right_bottom(), right_bottom),
             ],
             texture_id: Default::default(),
+            fill: None,
         })
     }
 

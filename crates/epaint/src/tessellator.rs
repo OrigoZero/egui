@@ -1530,6 +1530,8 @@ impl Tessellator {
                     || match &output_clipped_primitive.primitive {
                         Primitive::Mesh(output_mesh) => {
                             output_mesh.texture_id != shape.texture_id()
+                                || output_mesh.fill.is_some()
+                                || matches!(&shape, Shape::Mesh(mesh) if mesh.fill.is_some())
                         }
                         Primitive::Callback(_) | Primitive::Clear(_) => true,
                     }
@@ -1591,7 +1593,7 @@ impl Tessellator {
             Shape::Mesh(mesh) => {
                 profiling::scope!("mesh");
 
-                if self.options.validate_meshes && !mesh.is_valid() {
+                if self.options.validate_meshes && !mesh.is_valid() || !mesh.is_fill_valid() {
                     debug_assert!(false, "Invalid Mesh in Shape::Mesh");
                     return;
                 }
@@ -2982,4 +2984,38 @@ fn a_radius_of_half_a_large_square_draws_a_circle() {
         let from_center = vertex.pos.distance(rect.center());
         assert!((from_center - 720.0).abs() < 1.0, "{from_center}");
     }
+}
+
+#[test]
+fn a_filled_mesh_is_a_primitive_of_its_own() {
+    use crate::*;
+
+    let rect = Rect::from_min_size(Pos2::ZERO, vec2(10.0, 10.0));
+    let plain = Shape::image(TextureId::default(), rect, rect, Color32::WHITE);
+    let mut filled = Mesh::default();
+    filled.add_rect_with_uv(rect, rect, Color32::WHITE);
+    filled.fill = Some(Box::new(MeshFill {
+        texture_id: TextureId::User(1),
+        uvs: filled.vertices.iter().map(|vertex| vertex.pos).collect(),
+    }));
+    let filled = Shape::from(filled);
+
+    let shapes = [plain.clone(), filled.clone(), filled, plain.clone(), plain]
+        .map(|shape| ClippedShape {
+            clip_rect: rect,
+            shape,
+            transform_after_tessellation: Default::default(),
+        })
+        .to_vec();
+    let primitives =
+        Tessellator::new(1.0, Default::default(), [1, 1], vec![]).tessellate_shapes(shapes);
+
+    let fills: Vec<_> = primitives
+        .iter()
+        .map(|clipped| match &clipped.primitive {
+            Primitive::Mesh(mesh) => mesh.fill.as_ref().map(|fill| fill.uvs.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(fills, [None, Some(4), Some(4), None]);
 }
