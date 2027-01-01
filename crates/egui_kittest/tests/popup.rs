@@ -379,3 +379,30 @@ fn popup_stays_open_when_dragging_outside() {
         "dragging outside the popup should not close it"
     );
 }
+
+/// A menu opened from a widget in the topmost order stands over that widget's area, where a
+/// press reaches it.
+#[test]
+fn a_popup_stands_over_an_area_of_a_higher_order_it_was_opened_from() {
+    let mut harness = Harness::builder()
+        .with_size(Vec2::new(500.0, 300.0))
+        .build_ui_state(
+            |ui, chosen: &mut u32| {
+                egui::Area::new(egui::Id::new("dialog"))
+                    .order(egui::Order::Tooltip)
+                    .fixed_pos(Pos2::ZERO)
+                    .show(ui.ctx(), |ui| {
+                        let button = ui.button("Menu");
+                        Popup::menu(&button)
+                            .show(|ui| *chosen += u32::from(ui.button("Item").clicked()));
+                        ui.allocate_space(Vec2::new(400.0, 200.0));
+                    });
+            },
+            0,
+        );
+    harness.get_by_label("Menu").click();
+    harness.run();
+    harness.get_by_label("Item").click();
+    harness.run();
+    assert_eq!(*harness.state(), 1, "the item heard the press on it");
+}
