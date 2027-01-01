@@ -141,7 +141,8 @@ pub enum PopupKind {
 }
 
 impl PopupKind {
-    /// Returns the order to be used with this kind.
+    /// Returns the order to be used with this kind, for a popup of a widget in that order
+    /// or beneath it.
     pub fn order(self) -> Order {
         match self {
             Self::Tooltip => Order::Tooltip,
@@ -267,6 +268,9 @@ impl<'a> Popup<'a> {
     }
 
     /// Set the kind of the popup. Used for [`Area::kind`] and [`Area::order`].
+    ///
+    /// A popup of a widget in a higher [`Order`] than the kind's is shown in the widget's
+    /// order, over it.
     #[inline]
     pub fn kind(mut self, kind: PopupKind) -> Self {
         self.kind = kind;
@@ -623,7 +627,7 @@ impl<'a> Popup<'a> {
         let (pivot, anchor) = best_align.pivot_pos(&anchor_rect, gap);
 
         let mut area = Area::new(id)
-            .order(kind.order())
+            .order(kind.order().max(layer_id.order))
             .pivot(pivot)
             .fixed_pos(anchor)
             .sense(sense)

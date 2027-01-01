@@ -207,7 +207,7 @@ impl Widget for DatePickerButton<'_> {
                 response: area_response,
             } = Area::new(ui.make_persistent_id(self.id_salt))
                 .kind(egui::UiKind::Picker)
-                .order(Order::Foreground)
+                .order(Order::Foreground.max(ui.layer_id().order))
                 .fixed_pos(pos)
                 .show(ui.ctx(), |ui| {
                     let frame = Frame::popup(ui.style());
